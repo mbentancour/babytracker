@@ -126,6 +126,7 @@ export default {
   "growth.noData": "Nessun dato di {{type}} registrato",
   "growth.doctorValue": "Valore del medico",
   "growth.calculatedFrom": "Calcolato da {{weight}} / {{height}}",
+  "growth.bmiNeedsPair": "Peso e altezza misurati a più di {{days}} giorni di distanza",
   "arrange.customize": "Personalizza",
   "arrange.done": "Fine",
   "arrange.reset": "Ripristina",

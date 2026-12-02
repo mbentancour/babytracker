@@ -568,6 +568,7 @@ export default {
   "growth.needTwoMeasurements": "Se necesitan al menos 2 mediciones para mostrar la tendencia",
   "growth.noData": "Aún no hay datos de {{type}}",
   "growth.calculatedFrom": "Calculado a partir de {{weight}} / {{height}}",
+  "growth.bmiNeedsPair": "Peso y talla medidos con más de {{days}} días de diferencia",
   "arrange.customize": "Personalizar",
   "arrange.done": "Listo",
   "arrange.reset": "Restablecer",

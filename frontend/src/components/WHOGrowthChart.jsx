@@ -8,19 +8,21 @@ import {
   ResponsiveContainer,
   Legend,
 } from "recharts";
-import { buildWHOCurves, mapMeasurementsToAge, ageInMonths } from "../utils/whoPercentiles";
+import { buildWHOChartRows, mapMeasurementsToAge, ageInMonths, whoUnitScale } from "../utils/whoPercentiles";
 import { useI18n } from "../utils/i18n";
+import { useUnitSystem } from "../utils/units";
 
 /**
  * Overlay a child's measurements on top of WHO percentile curves.
  *
  * Props:
- *   metric: "weight" | "height" | "headcirc"
+ *   metric: "weight" | "height" | "headcirc" | "bmi"
  *   sex: "male" | "female"
  *   birthDate: ISO date string
  *   entries: child's measurements (ordered by date)
  *   valueField: field name holding the numeric value
- *   unit: unit label (e.g. "kg", "cm")
+ *   unit: unit label (e.g. "kg", "cm"); the WHO lines are converted to the
+ *         device's unit system to match it
  *   color: line color for the child's curve
  */
 export default function WHOGrowthChart({
@@ -45,56 +47,21 @@ export default function WHOGrowthChart({
   // Use finer step for small ranges so curves render smoothly
   const step = maxAge <= 12 ? 0.5 : 1;
 
-  // Build a unified set of ages: regular curve grid + every child point's exact age.
-  // This way every child measurement gets its own row in the data array (no snapping,
-  // no duplicates dropped, last point always present).
-  const ageSet = new Set();
-  for (let m = 0; m <= maxAge; m += step) ageSet.add(Math.round(m * 1000) / 1000);
-  for (const p of childPoints) {
-    if (p.ageMonths >= 0 && p.ageMonths <= maxAge) {
-      ageSet.add(Math.round(p.ageMonths * 1000) / 1000);
-    }
-  }
-  const allAges = [...ageSet].sort((a, b) => a - b);
+  // WHO's tables are in kg and cm. The child's measurements are in this
+  // device's units, so on a device set to imperial the lines are converted to
+  // pounds and inches to be on the same scale.
+  const scale = whoUnitScale(metric, useUnitSystem());
 
-  // Compute percentiles at every age (including child point ages) so the curves stay smooth.
-  const curves = buildWHOCurves(metric, sex, 0, maxAge, step);
-  if (curves.length === 0) {
+  // One row per age: a regular grid, WHO's own row ages, and the exact age of
+  // every measurement of the child (no snapping, last point always present).
+  const data = buildWHOChartRows({ metric, sex, maxAge, step, childPoints, valueField, scale });
+  if (data.length === 0) {
     return (
       <div style={{ color: "var(--text-dim)", fontSize: 13, textAlign: "center", padding: 40 }}>
         {t("growth.whoNoData")}
       </div>
     );
   }
-
-  // Index curves by ageMonths for quick lookup; for child-point ages between curve x's,
-  // build a per-age percentile via linear interpolation between adjacent curve points.
-  const curvesByAge = new Map(curves.map((c) => [c.ageMonths, c]));
-  const interpAt = (age) => {
-    if (curvesByAge.has(age)) return curvesByAge.get(age);
-    // Find bracketing curve points
-    let lo = curves[0], hi = curves[curves.length - 1];
-    for (let i = 0; i < curves.length - 1; i++) {
-      if (curves[i].ageMonths <= age && curves[i + 1].ageMonths >= age) {
-        lo = curves[i]; hi = curves[i + 1]; break;
-      }
-    }
-    const f = hi.ageMonths === lo.ageMonths ? 0 : (age - lo.ageMonths) / (hi.ageMonths - lo.ageMonths);
-    return {
-      ageMonths: age,
-      p3: lo.p3 + (hi.p3 - lo.p3) * f,
-      p15: lo.p15 + (hi.p15 - lo.p15) * f,
-      p50: lo.p50 + (hi.p50 - lo.p50) * f,
-      p85: lo.p85 + (hi.p85 - lo.p85) * f,
-      p97: lo.p97 + (hi.p97 - lo.p97) * f,
-    };
-  };
-
-  const data = allAges.map((age) => {
-    const c = interpAt(age);
-    const child = childPoints.find((p) => Math.abs(p.ageMonths - age) < 0.001);
-    return { ...c, child: child ? child[valueField] : null };
-  });
 
   const tickFormat = (months) => {
     if (months < 24) return locale === "pt-PT" ? `${months} m` : `${months}m`;
@@ -117,7 +84,9 @@ export default function WHOGrowthChart({
         }}
       >
         <div style={{ fontWeight: 600, marginBottom: 4 }}>
-          {t("growth.ageLabel", { age: tickFormat(label) })}
+          {/* A tenth of a month is plenty here, and it keeps the point drawn
+              just after the step at 24 months from reading "24.001". */}
+          {t("growth.ageLabel", { age: tickFormat(Math.round(label * 10) / 10) })}
         </div>
         {payload
           .filter((p) => p.value != null)

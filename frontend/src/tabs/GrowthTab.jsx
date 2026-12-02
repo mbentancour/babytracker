@@ -25,7 +25,8 @@ import ChartKey from "../components/ChartKey";
 import { ArrangeGrid, ArrangeSlot } from "../components/ArrangeGrid";
 import { Icons } from "../components/Icons";
 import { colors } from "../utils/colors";
-import { useUnits } from "../utils/units";
+import { useUnits, useUnitSystem } from "../utils/units";
+import { pairedBMI, BMI_MAX_DAYS_APART } from "../utils/bmi";
 import { toGrowthSeries, formatGrowthTick, dailyAmountTotals, dailyFeedingAmountsByType, dailyCounts, dailyFeedingCountsByType, dailySleepTotals, getEntriesForDate, avgFeedingGap, avgBreastDuration, formatHoursMinutes, FEEDING_COUNT_KEYS } from "../utils/formatters";
 import { usePreferences, FEEDING_TYPES } from "../utils/preferences";
 import { useI18n } from "../utils/i18n";
@@ -57,6 +58,7 @@ const sleepFills = { night: "#7C3AED", nap: "#C4B5FD" };
 
 export default function GrowthTab({ weights, heights, headCircumferences = [], bmiEntries = [], monthlyFeedings, monthlySleep, monthlyPumping = [], child, onEditEntry, onDeleteEntry, canWrite = () => true }) {
   const units = useUnits();
+  const unitSystem = useUnitSystem();
   const { t } = useI18n();
   const { prefs, isFeatureEnabled } = usePreferences();
   const [dayModal, setDayModal] = useState(null);
@@ -103,44 +105,37 @@ export default function GrowthTab({ weights, heights, headCircumferences = [], b
   const latestHeight = heights[0];
   const latestHeadCirc = headCircumferences[0];
 
-  // BMI: prefer manual entry, fall back to calculated if auto-calculate is enabled
+  // BMI: prefer manual entry, fall back to calculated if auto-calculate is enabled.
+  // A BMI is only calculated from a weight and a length measured within a few
+  // days of each other (see utils/bmi.js), newest first.
   const latestManualBMI = bmiEntries[0];
-  const calculatedBMI = latestWeight && latestHeight && latestHeight.height > 0
-    ? (latestWeight.weight / ((latestHeight.height / 100) ** 2)).toFixed(1)
-    : null;
+  const calculatedBMIs = prefs.autoCalculateBMI ? pairedBMI(weights, heights, unitSystem) : [];
+  const latestCalculatedBMI = calculatedBMIs[0];
 
   const bmi = latestManualBMI
     ? { value: latestManualBMI.bmi.toFixed(1), source: "manual", date: latestManualBMI.date }
-    : prefs.autoCalculateBMI && calculatedBMI
-      ? { value: calculatedBMI, source: "calculated", date: null }
+    : latestCalculatedBMI
+      ? { value: latestCalculatedBMI.bmi.toFixed(1), source: "calculated", date: latestCalculatedBMI.date, pair: latestCalculatedBMI }
       : null;
+  // There are weights and lengths, but no two close enough together.
+  const bmiNeedsPair = !bmi && prefs.autoCalculateBMI && weights.length > 0 && heights.length > 0;
 
-  // Build BMI series for chart: combine manual entries with calculated fill-ins
+  // Build BMI series for chart: manual entries, plus a calculated one for each
+  // day that has none. `dateStr` is the day, which the WHO chart places by age.
   const bmiSeries = (() => {
-    const manual = toGrowthSeries(bmiEntries, "bmi");
-    if (!prefs.autoCalculateBMI) return manual;
-
-    // Build a set of dates that have manual entries
+    const manual = toGrowthSeries(bmiEntries, "bmi").map((point) => ({
+      ...point,
+      dateStr: String(point.entry.date).slice(0, 10),
+    }));
     const manualDates = new Set(manual.map((m) => m.dateStr));
-
-    // Calculate BMI for each weight entry that doesn't have a manual BMI
-    const calculated = [];
-    for (const w of weights) {
-      const wDate = (w.date || "").slice(0, 10);
-      if (manualDates.has(wDate)) continue;
-      // Find closest height
-      const h = heights.find((h) => h.date <= w.date) || heights[0];
-      if (h && h.height > 0) {
-        const bmiVal = w.weight / ((h.height / 100) ** 2);
-        calculated.push({
-          timestamp: new Date(wDate).getTime(),
-          bmi: parseFloat(bmiVal.toFixed(1)),
-          dateStr: wDate,
-          entry: null,
-        });
-      }
-    }
-
+    const calculated = calculatedBMIs
+      .filter((pair) => !manualDates.has(pair.date))
+      .map((pair) => ({
+        timestamp: new Date(pair.date).getTime(),
+        bmi: parseFloat(pair.bmi.toFixed(1)),
+        dateStr: pair.date,
+        entry: null,
+      }));
     return [...manual, ...calculated].sort((a, b) => a.timestamp - b.timestamp);
   })();
 
@@ -376,8 +371,10 @@ export default function GrowthTab({ weights, heights, headCircumferences = [], b
               {bmi
                 ? bmi.source === "manual"
                   ? `${t("growth.doctorValue")} · ${new Date(bmi.date).toLocaleDateString(getDisplayLocale())}`
-                  : t("growth.calculatedFrom", { weight: `${latestWeight.weight} ${units.weight}`, height: `${latestHeight.height} ${units.length}` })
-                : t("general.noData")}
+                  : `${t("growth.calculatedFrom", { weight: `${bmi.pair.weight.weight} ${units.weight}`, height: `${bmi.pair.height.height} ${units.length}` })} · ${new Date(bmi.date).toLocaleDateString(getDisplayLocale())}`
+                : bmiNeedsPair
+                  ? t("growth.bmiNeedsPair", { days: BMI_MAX_DAYS_APART })
+                  : t("general.noData")}
             </div>
           </div>
         </div>}

@@ -128,6 +128,7 @@ export default {
   "growth.noData": "No {{type}} data recorded yet",
   "growth.doctorValue": "Doctor value",
   "growth.calculatedFrom": "Calculated from {{weight}} / {{height}}",
+  "growth.bmiNeedsPair": "Weight and height are more than {{days}} days apart",
   "arrange.customize": "Customize",
   "arrange.done": "Done",
   "arrange.reset": "Reset",

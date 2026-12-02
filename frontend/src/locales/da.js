@@ -123,6 +123,7 @@ export default {
   "growth.noData": "Ingen {{type}} data registreret endnu",
   "growth.doctorValue": "Lægens værdi",
   "growth.calculatedFrom": "Beregnet fra {{weight}} / {{height}}",
+  "growth.bmiNeedsPair": "Vægt og højde er målt med mere end {{days}} dages mellemrum",
   "arrange.customize": "Tilpas",
   "arrange.done": "Færdig",
   "arrange.reset": "Nulstil",
