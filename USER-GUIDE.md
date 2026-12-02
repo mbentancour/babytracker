@@ -153,9 +153,13 @@ Track growth measurements over time. These are displayed as charts on the Growth
 
 If your child's sex is set (in the edit-child screen), you can toggle **WHO** on any of the Weight/Height/Head Circumference/BMI charts to overlay the official [WHO growth percentile curves](https://www.who.int/tools/child-growth-standards). Your child's measurements appear as dots against the 3rd / 15th / 50th / 85th / 97th percentile lines. The overlay is for reference only — consult your paediatrician for medical advice.
 
+The lines are WHO's own figures for every week of the first three months and every month after that, up to 5 years. They are drawn in your device's units, so on a device set to imperial they are in pounds and inches. The Height and BMI lines have a small step at 24 months: WHO measures a child lying down until then and standing afterwards, which comes out 0.7 cm shorter.
+
 ### BMI
 
 Body mass index can be calculated automatically from weight and height, or entered manually.
+
+A BMI is calculated for a weight only when a height was measured within three days of it. A baby grows too fast for an older height to do: with a height from a month earlier the BMI would read far too high. So a weight with no height that close gets no BMI, and the BMI tile shows the latest one that could be calculated, with the two measurements it came from and their date.
 
 ### Medications
 
