@@ -116,7 +116,11 @@ export default function WHOGrowthChart({
             tick={{ fontSize: 11, fill: "var(--text-dim)" }}
             axisLine={false}
             tickLine={false}
-            label={{ value: t("growth.ageAxisLabel"), position: "insideBottom", offset: -5, fontSize: 11, fill: "var(--text-dim)" }}
+            // Tall enough for the ticks and, under them, the axis label, which
+            // sits midway between the ticks and the legend. With the default
+            // height the label was drawn on top of the legend.
+            height={44}
+            label={{ value: t("growth.ageAxisLabel"), position: "insideBottom", offset: 8, fontSize: 11, fill: "var(--text-dim)" }}
           />
           <YAxis
             tick={{ fontSize: 11, fill: "var(--text-dim)" }}
@@ -125,7 +129,9 @@ export default function WHOGrowthChart({
             label={{ value: unit, angle: -90, position: "insideLeft", fontSize: 11, fill: "var(--text-dim)" }}
           />
           <Tooltip content={<CustomTooltip />} />
-          <Legend wrapperStyle={{ fontSize: 11 }} />
+          {/* In the order the lines are declared: 3rd to 97th, then the child.
+              Sorted by name, as is the default, P15 came before P3. */}
+          <Legend itemSorter={null} wrapperStyle={{ fontSize: 11 }} />
 
           {/* Percentile curves (dashed lines) */}
           <Line type="monotone" dataKey="p3"  name="P3"  stroke="#e74c3c" strokeWidth={1} strokeDasharray="4 4" dot={false} />

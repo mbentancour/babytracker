@@ -28,20 +28,29 @@ function duration(h, m, s = 0) {
 }
 
 // --- Children ---
+
+// How old each child is today, in days.
+const EMMA_AGE_DAYS = 120;
+const LIAM_AGE_DAYS = 731;
+
+// Each has a sex, as the Growth tab only offers WHO's lines for a child that
+// has one.
 const children = [
   {
     id: 1,
     first_name: "Emma",
     last_name: "Demo",
-    birth_date: isoDate(daysAgo(120)),
+    birth_date: isoDate(daysAgo(EMMA_AGE_DAYS)),
     picture: null,
+    sex: "female",
   },
   {
     id: 2,
     first_name: "Liam",
     last_name: "Demo",
-    birth_date: isoDate(daysAgo(731)),
+    birth_date: isoDate(daysAgo(LIAM_AGE_DAYS)),
     picture: null,
+    sex: "male",
   },
 ];
 
@@ -301,6 +310,44 @@ function generateTemperatures(childId) {
   ];
 }
 
+// --- Growth measurements ---
+
+// A child's measurements as the server lists them: newest first, with the
+// value as a number. `byAge` is [age in days, value] from the oldest on. The
+// dates are counted back from today, so the child is always the same age.
+function measurements(childId, ageToday, field, byAge) {
+  return byAge
+    .map(([ageDays, value], i) => ({
+      id: i + 1,
+      child: childId,
+      date: isoDate(daysAgo(ageToday - ageDays)),
+      [field]: value,
+    }))
+    .reverse();
+}
+
+// Emma, a girl of four months who has grown a little above WHO's median since
+// birth. She is weighed every ten days and measured every fifteen, and her
+// head is measured once a month. Every thirtieth day therefore has a weight
+// and a length taken together, which is what a BMI is calculated from.
+const EMMA_WEIGHTS = [
+  [0, 3.38], [10, 3.55], [20, 3.98], [30, 4.36], [40, 4.66], [50, 5.04], [60, 5.32],
+  [70, 5.55], [80, 5.84], [90, 6.02], [100, 6.27], [110, 6.42], [120, 6.65],
+];
+const EMMA_HEIGHTS = [
+  [0, 49.5], [15, 52], [30, 54.5], [45, 56], [60, 57.5], [75, 59], [90, 60.5], [105, 61.5], [120, 62.5],
+];
+const EMMA_HEAD_CIRCUMFERENCES = [[0, 34], [30, 36.8], [60, 38.5], [90, 39.7], [120, 40.8]];
+
+// Liam, a boy who has just turned two and is close to WHO's median. Over the
+// last four months he was weighed every two weeks and measured every three.
+const LIAM_WEIGHTS = [
+  [605, 11], [619, 11.16], [633, 11.32], [647, 11.48], [661, 11.64],
+  [675, 11.8], [689, 11.96], [703, 12.12], [717, 12.28], [731, 12.44],
+];
+const LIAM_HEIGHTS = [[626, 84], [647, 84.8], [668, 85.6], [689, 86.4], [710, 87.2], [731, 88]];
+const LIAM_HEAD_CIRCUMFERENCES = [[647, 48], [689, 48.2], [731, 48.4]];
+
 function emmaData() {
   return {
     feedings: emmaFeedings(),
@@ -311,16 +358,9 @@ function emmaData() {
     tummyTimes: emmaTummyTimes(),
     weeklyTummyTimes: emmaWeeklyTummy(),
     temperatures: generateTemperatures(1),
-    // Emma: 4 months, ~3.2–7kg over 12 measurements
-    weights: Array.from({ length: 12 }, (_, i) => ({
-      id: i + 1, child: 1, date: isoDate(daysAgo((11 - i) * 10)),
-      weight: (3.2 + i * 0.35).toFixed(2),
-    })),
-    // Emma: 4 months, ~49–59cm over 8 measurements
-    heights: Array.from({ length: 8 }, (_, i) => ({
-      id: i + 1, child: 1, date: isoDate(daysAgo((7 - i) * 15)),
-      height: (49 + i * 1.5).toFixed(1),
-    })),
+    weights: measurements(1, EMMA_AGE_DAYS, "weight", EMMA_WEIGHTS),
+    heights: measurements(1, EMMA_AGE_DAYS, "height", EMMA_HEIGHTS),
+    headCircumferences: measurements(1, EMMA_AGE_DAYS, "head_circumference", EMMA_HEAD_CIRCUMFERENCES),
     notes: [
       { id: 1, child: 1, note: "Emma smiled for the first time today!", time: isoLocal(hoursAgo(3)) },
       { id: 2, child: 1, note: "Started showing interest in colorful toys during tummy time", time: isoLocal(hoursAgo(8)) },
@@ -342,16 +382,9 @@ function liamData() {
     tummyTimes: [],  // toddlers don't do tummy time
     weeklyTummyTimes: [],
     temperatures: generateTemperatures(2),
-    // Liam: 2 years, ~11–12.5kg over 10 measurements
-    weights: Array.from({ length: 10 }, (_, i) => ({
-      id: i + 1, child: 2, date: isoDate(daysAgo((9 - i) * 14)),
-      weight: (11.0 + i * 0.16).toFixed(2),
-    })),
-    // Liam: 2 years, ~84–88cm over 6 measurements
-    heights: Array.from({ length: 6 }, (_, i) => ({
-      id: i + 1, child: 2, date: isoDate(daysAgo((5 - i) * 21)),
-      height: (84.0 + i * 0.8).toFixed(1),
-    })),
+    weights: measurements(2, LIAM_AGE_DAYS, "weight", LIAM_WEIGHTS),
+    heights: measurements(2, LIAM_AGE_DAYS, "height", LIAM_HEIGHTS),
+    headCircumferences: measurements(2, LIAM_AGE_DAYS, "head_circumference", LIAM_HEAD_CIRCUMFERENCES),
     notes: [
       { id: 4, child: 2, note: "Liam said 'banana' clearly for the first time", time: isoLocal(hoursAgo(5)) },
       { id: 5, child: 2, note: "Loves playing with building blocks, stacked 5 high today", time: isoLocal(hoursAgo(28)) },

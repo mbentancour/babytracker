@@ -478,6 +478,7 @@ export function useBabyData(canReadFn, { milkStockEnabled = false } = {}) {
     setTemperatures(mock.temperatures);
     setWeights(mock.weights);
     setHeights(mock.heights);
+    setHeadCircumferences(mock.headCircumferences);
     setTimers(mock.timers);
     setNotes(mock.notes);
     setMonthlyFeedings(mock.monthlyFeedings);
@@ -503,6 +504,7 @@ export function useBabyData(canReadFn, { milkStockEnabled = false } = {}) {
       setTemperatures(mock.temperatures);
       setWeights(mock.weights);
       setHeights(mock.heights);
+      setHeadCircumferences(mock.headCircumferences);
       setTimers(mock.timers);
       setNotes(mock.notes);
       setMonthlyFeedings(mock.monthlyFeedings);
