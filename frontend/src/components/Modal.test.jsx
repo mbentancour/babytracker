@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeAll, afterAll } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
-import Modal from "./Modal";
-import { I18nProvider } from "../utils/i18n";
+import Modal, { FormDeleteButton } from "./Modal";
+import { I18nProvider, AVAILABLE_LANGUAGES, translations } from "../utils/i18n";
 
 // jsdom has no layout, so offsetParent is always null, and the Tab trap
 // (which skips controls that aren't rendered by that) would see none.
@@ -110,5 +110,55 @@ describe("Modal accessibility", () => {
     unmount();
     expect(document.activeElement).toBe(opener);
     opener.remove();
+  });
+});
+
+// The button every entry form ends with. It was written in English only,
+// whatever the language of the rest of the form.
+describe("FormDeleteButton", () => {
+  afterEach(() => {
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  function renderDelete(locale, answer) {
+    localStorage.setItem("babytracker_locale", locale);
+    const ask = vi.fn(() => answer);
+    vi.stubGlobal("confirm", ask);
+    const onDelete = vi.fn();
+    render(
+      <I18nProvider>
+        <FormDeleteButton onDelete={onDelete} />
+      </I18nProvider>,
+    );
+    return { ask, onDelete };
+  }
+
+  it.each(AVAILABLE_LANGUAGES.map(({ code }) => [code]))("%s: is in the picked language, and so is its question", (code) => {
+    const { ask } = renderDelete(code, false);
+    fireEvent.click(screen.getByRole("button", { name: translations[code]["form.delete"] }));
+    expect(ask).toHaveBeenCalledWith(translations[code]["form.deleteConfirm"]);
+    if (code !== "en") {
+      expect(screen.queryByText("Delete Entry")).toBeNull();
+      expect(ask).not.toHaveBeenCalledWith("Delete this entry?");
+    }
+  });
+
+  it("reads Supprimer l'entrée in French, the wording a French user asked for", () => {
+    const { ask } = renderDelete("fr", false);
+    fireEvent.click(screen.getByRole("button", { name: "Supprimer l'entrée" }));
+    expect(ask).toHaveBeenCalledWith("Supprimer cette entrée ?");
+  });
+
+  it("deletes on a yes", () => {
+    const { onDelete } = renderDelete("en", true);
+    fireEvent.click(screen.getByRole("button", { name: "Delete Entry" }));
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the entry on a no", () => {
+    const { onDelete } = renderDelete("en", false);
+    fireEvent.click(screen.getByRole("button", { name: "Delete Entry" }));
+    expect(onDelete).not.toHaveBeenCalled();
   });
 });

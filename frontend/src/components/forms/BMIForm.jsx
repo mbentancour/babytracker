@@ -52,7 +52,7 @@ export default function BMIForm({ childId, entry, onDone, onClose, onDelete }) {
   return (
     <Modal title={isEdit ? t("bmi.edit") : t("bmi.log")} onClose={onClose}>
       <form onSubmit={handleSubmit}>
-        <FormField label="BMI">
+        <FormField label={t("growth.bmi")}>
           <FormInput type="number" value={bmi} onChange={(e) => setBmi(e.target.value)} placeholder="e.g. 15.2" min="0" max="50" step="0.1" autoFocus required />
         </FormField>
         <FormField label={t("general.date")}>

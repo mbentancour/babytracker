@@ -185,8 +185,8 @@ export default {
   "form.saving": "Enregistrement...",
   "form.update": "Mettre à jour",
   "form.cancel": "Annuler",
-  "form.delete": "Supprimer l'occurrence",
-  "form.deleteConfirm": "Supprimer cette occurrence ?",
+  "form.delete": "Supprimer l'entrée",
+  "form.deleteConfirm": "Supprimer cette entrée ?",
   "form.optional": "Facultatif",
   "form.back": "Retour",
 

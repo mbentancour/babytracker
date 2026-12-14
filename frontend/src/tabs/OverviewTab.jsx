@@ -18,6 +18,7 @@ import ChartDetailBar from "../components/ChartDetailBar";
 import DayActivitiesModal from "../components/DayActivitiesModal";
 import MilkStock from "../components/MilkStock";
 import TagChips from "../components/TagChips";
+import DeleteEntryButton from "../components/DeleteEntryButton";
 import SleepTypeToggle from "../components/SleepTypeToggle";
 import { Icons } from "../components/Icons";
 import { colors } from "../utils/colors";
@@ -34,7 +35,7 @@ import {
   overlapHours,
   parseDuration,
   formatSleepDuration,
-  getDisplayLocale,
+  formatDayTime,
   mostRecentAt,
   lastSeenLabel,
 } from "../utils/formatters";
@@ -629,11 +630,11 @@ export default function OverviewTab({ feedings, weeklyFeedings: weeklyFeedingsRa
                         {formatNumber(temp.temperature)}
                       </span>
                       <span style={{ fontSize: 12, color: "var(--text-dim)" }}>
-                        {new Date(temp.time).toLocaleString(getDisplayLocale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                        {formatDayTime(temp.time)}
                       </span>
                       <TagChips tags={tagMaps.temperature?.[temp.id]} size="sm" />
                     </div>
-                    {canWrite("temp") && <button className="delete-entry-btn" onClick={() => onDeleteEntry?.("temp", temp.id)} title={t("general.delete")}>x</button>}
+                    {canWrite("temp") && <DeleteEntryButton onDelete={() => onDeleteEntry?.("temp", temp.id)} />}
                   </div>
                 ))}
                 {temperatures.length > 3 && (
@@ -653,19 +654,22 @@ export default function OverviewTab({ feedings, weeklyFeedings: weeklyFeedingsRa
               <div style={{ display: "flex", flexDirection: "column" }}>
                 {(expanded.meds ? medications : medications.slice(0, 3)).map((m, i) => (
                   <div key={m.id} className="entry-clickable" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", borderRadius: 10, background: i === 0 ? "#e67e2208" : "transparent" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", flex: 1, minWidth: 0 }} onClick={() => onEditEntry?.("medication", m)}>
-                      <span style={{ fontSize: 14, fontWeight: 600, color: "#e67e22" }}>{m.name}</span>
+                    {/* One line when it fits. When it does not (a long name, tags, a
+                        phone), the row breaks between its parts and the day and time
+                        stay whole at the right, instead of every part being squeezed. */}
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 10px", cursor: "pointer", flex: 1, minWidth: 0 }} onClick={() => onEditEntry?.("medication", m)}>
+                      <span style={{ fontSize: 14, fontWeight: 600, color: "#e67e22", minWidth: 0, overflowWrap: "anywhere" }}>{m.name}</span>
                       {m.dosage && (
                         <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
                           {m.dosage} {m.dosage_unit}
                         </span>
                       )}
                       <TagChips tags={tagMaps.medication?.[m.id]} size="sm" />
-                      <span style={{ fontSize: 11, color: "var(--text-dim)", marginLeft: "auto" }}>
-                        {new Date(m.time).toLocaleTimeString(getDisplayLocale(), { hour: "2-digit", minute: "2-digit" })}
+                      <span style={{ fontSize: 11, color: "var(--text-dim)", marginLeft: "auto", whiteSpace: "nowrap" }}>
+                        {formatDayTime(m.time)}
                       </span>
                     </div>
-                    {canWrite("medication") && <button className="delete-entry-btn" onClick={() => onDeleteEntry?.("medication", m.id)} title={t("general.delete")}>x</button>}
+                    {canWrite("medication") && <DeleteEntryButton onDelete={() => onDeleteEntry?.("medication", m.id)} />}
                   </div>
                 ))}
                 {medications.length > 3 && (

@@ -18,6 +18,9 @@ import {
   dailyFeedingCountsByType,
   aggregateDiapersByDay,
   dailyFeedingAmountsByType,
+  formatDayTime,
+  formatTime,
+  setDisplayLocale,
 } from "./formatters";
 
 describe("formatElapsed", () => {
@@ -576,6 +579,33 @@ describe("Portuguese display formatting", () => {
       const date = new Date(2026, 10, 11, 14, 30);
       expect(formatTime(date)).toBe("14:30");
       expect(formatGrowthTick(date)).toBe(date.toLocaleDateString("pt-PT", { month: "short", day: "numeric" }));
+    } finally {
+      setDisplayLocale(undefined);
+    }
+  });
+});
+
+describe("formatDayTime", () => {
+  // 20:30 on 9 December wherever the test runs.
+  const evening = new Date(2026, 11, 9, 20, 30).toISOString();
+
+  it("gives the day with the time", () => {
+    try {
+      setDisplayLocale("en");
+      // The space before PM is a narrow one in newer runtimes.
+      expect(formatDayTime(evening)).toMatch(/^Dec 9, 08:30\sPM$/);
+      expect(formatDayTime(evening)).toContain(formatTime(evening));
+    } finally {
+      setDisplayLocale(undefined);
+    }
+  });
+
+  it("writes both the way the picked language does", () => {
+    try {
+      setDisplayLocale("fr");
+      expect(formatDayTime(evening)).toMatch(/^9 déc\..*20:30$/);
+      setDisplayLocale("de");
+      expect(formatDayTime(evening)).toMatch(/^9\. Dez\..*20:30$/);
     } finally {
       setDisplayLocale(undefined);
     }

@@ -58,7 +58,7 @@ export default function HeadCircumferenceForm({ childId, entry, onDone, onClose,
         <FormField label={t("general.date")}>
           <FormInput type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
         </FormField>
-        <FormField label={`Circumference (${units.length})`}>
+        <FormField label={`${t("feature.headcirc")} (${units.length})`}>
           <FormInput type="number" value={headCircumference} onChange={(e) => setHeadCircumference(e.target.value)} required min="0" step="0.1" />
         </FormField>
         <FormField label={t("general.notes")}>

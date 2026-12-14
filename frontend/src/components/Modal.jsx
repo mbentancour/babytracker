@@ -253,15 +253,16 @@ export function FormButton({ children, color, ...props }) {
 }
 
 export function FormDeleteButton({ onDelete }) {
+  const { t } = useI18n();
   return (
     <button
       type="button"
       className="form-delete-btn"
       onClick={() => {
-        if (confirm("Delete this entry?")) onDelete();
+        if (confirm(t("form.deleteConfirm"))) onDelete();
       }}
     >
-      Delete Entry
+      {t("form.delete")}
     </button>
   );
 }
