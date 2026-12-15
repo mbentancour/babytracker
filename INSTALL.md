@@ -92,15 +92,16 @@ Settings → Integrations → API Tokens.
 
 Run BabyTracker on a Proxmox hypervisor as a lightweight LXC container or a full VM.
 
-### LXC Container (one command)
+### LXC Container
 
-SSH into your Proxmox host and run:
+SSH into your Proxmox host, download the install script and run it:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/mbentancour/babytracker/main/deploy/proxmox/lxc/install.sh)
+wget https://raw.githubusercontent.com/mbentancour/babytracker/main/deploy/proxmox/lxc/install.sh
+bash install.sh
 ```
 
-This downloads the pre-built LXC template from GitHub Releases, creates a container, and starts it. First boot initializes PostgreSQL, generates a TLS certificate, and starts BabyTracker.
+The script runs as root on the Proxmox host, so read it before running it. It downloads the pre-built LXC template from GitHub Releases, checks it against the release's checksum, creates a container, and starts it. First boot initializes PostgreSQL, generates a TLS certificate, and starts BabyTracker.
 
 Optional environment variables to customize the container:
 
@@ -117,7 +118,7 @@ Optional environment variables to customize the container:
 Example with custom settings:
 
 ```bash
-BT_VMID=200 BT_MEMORY=2048 bash <(curl -fsSL https://raw.githubusercontent.com/mbentancour/babytracker/main/deploy/proxmox/lxc/install.sh)
+BT_VMID=200 BT_MEMORY=2048 bash install.sh
 ```
 
 ### VM (Packer)
