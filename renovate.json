@@ -1,5 +1,16 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "minimumReleaseAge": "7 days",
+  "osvVulnerabilityAlerts": true,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "govulncheck, as the security workflow runs it",
+      "managerFilePatterns": ["/^\\.github/workflows/security\\.yml$/"],
+      "matchStrings": ["go run (?<depName>golang\\.org/x/vuln)/cmd/govulncheck@(?<currentValue>v[0-9.]+)"],
+      "datasourceTemplate": "go"
+    }
+  ],
   "packageRules": [
     {
       "description": "group all dependencies into a single PR",
@@ -13,6 +24,13 @@
       "automerge": true,
       "automergeType": "pr",
       "platformAutomerge": false
+    },
+    {
+      "description": "what builds and publishes the releases is merged by hand, in a PR of its own",
+      "matchManagers": ["github-actions", "dockerfile", "docker-compose"],
+      "groupName": "build and release tooling",
+      "groupSlug": "build-tooling",
+      "automerge": false
     }
   ]
 }
