@@ -132,6 +132,13 @@ func (h *BackupHandler) finishRestore(w http.ResponseWriter) bool {
 		pagination.WriteError(w, http.StatusInternalServerError, "restored, but failed to re-apply migrations; restart the server")
 		return false
 	}
+	// The access tokens issued before the restore name accounts by id, and
+	// those ids now belong to the accounts of the backup.
+	if err := models.EndAllSessions(h.db); err != nil {
+		slog.Error("post-restore sign-out failed", "error", err)
+		pagination.WriteError(w, http.StatusInternalServerError, "restored, but failed to end the existing sessions; restart the server")
+		return false
+	}
 	return true
 }
 

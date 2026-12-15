@@ -2,7 +2,9 @@ package middleware
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -50,9 +52,22 @@ func Auth(jwtSecret string, db *sqlx.DB) func(http.Handler) http.Handler {
 					pagination.WriteError(w, http.StatusUnauthorized, "invalid or expired token")
 					return
 				}
-				ctx := context.WithValue(r.Context(), UserIDKey, claims.UserID)
-				ctx = context.WithValue(ctx, UsernameKey, claims.Username)
-				ctx = context.WithValue(ctx, IsAdminKey, claims.IsAdmin)
+				// The token says who signed in. What they are now (still
+				// there, still signed in, an admin or not) is in the database.
+				user, err := SessionUser(db, claims)
+				if errors.Is(err, ErrSessionEnded) {
+					pagination.WriteError(w, http.StatusUnauthorized, "invalid or expired token")
+					return
+				}
+				if err != nil {
+					// Not a 401: clients take that to mean "sign in again".
+					slog.Error("session check failed", "error", err)
+					pagination.WriteError(w, http.StatusInternalServerError, "could not check the session")
+					return
+				}
+				ctx := context.WithValue(r.Context(), UserIDKey, user.ID)
+				ctx = context.WithValue(ctx, UsernameKey, user.Username)
+				ctx = context.WithValue(ctx, IsAdminKey, user.IsAdmin)
 				next.ServeHTTP(w, r.WithContext(ctx))
 
 			case "Token":
@@ -118,6 +133,32 @@ func BearerClaims(jwtSecret string, r *http.Request) (*crypto.Claims, error) {
 		return nil, errNoBearerToken
 	}
 	return crypto.ValidateAccessToken(jwtSecret, parts[1])
+}
+
+// ErrSessionEnded is what SessionUser returns for an access token that has
+// not expired but is not good any more.
+var ErrSessionEnded = errors.New("session ended")
+
+// SessionUser returns the account an access token was issued to, as it is in
+// the database now. A token lives for crypto.AccessTokenExpiry; without this
+// look it would keep working for the rest of that time after the account was
+// deleted, lost its admin flag or changed its password.
+//
+// The error is ErrSessionEnded when the account is gone, or when its sessions
+// were ended after the token was issued (the session stamp differs). Any
+// other error is a database problem, which signs nobody out.
+func SessionUser(db *sqlx.DB, claims *crypto.Claims) (*models.User, error) {
+	user, err := models.GetUserByID(db, claims.UserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrSessionEnded
+	}
+	if err != nil {
+		return nil, err
+	}
+	if claims.Stamp != user.SessionStamp {
+		return nil, ErrSessionEnded
+	}
+	return user, nil
 }
 
 // RequireAdminToken keeps API tokens away from the endpoints that administer

@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/mbentancour/babytracker/internal/crypto"
 )
 
 // ErrIdentityTaken is returned by LinkIdentity when the provider account is
@@ -77,10 +78,14 @@ func CreateUserWithIdentity(db *sqlx.DB, username, passwordHash string, isAdmin 
 	}
 	defer tx.Rollback()
 
+	stamp, err := crypto.NewSessionStamp()
+	if err != nil {
+		return nil, err
+	}
 	var user User
 	if err := tx.QueryRowx(
-		`INSERT INTO users (username, password_hash, is_admin) VALUES ($1, $2, $3) RETURNING *`,
-		username, passwordHash, isAdmin,
+		`INSERT INTO users (username, password_hash, is_admin, session_stamp) VALUES ($1, $2, $3, $4) RETURNING *`,
+		username, passwordHash, isAdmin, stamp,
 	).StructScan(&user); err != nil {
 		return nil, err
 	}

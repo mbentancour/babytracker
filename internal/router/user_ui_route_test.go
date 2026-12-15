@@ -20,7 +20,7 @@ func TestUserUIChoice(t *testing.T) {
 	if err := db.Get(&userID, `INSERT INTO users (username, password_hash, is_admin) VALUES ('sitter', 'x', false) RETURNING id`); err != nil {
 		t.Fatal(err)
 	}
-	userToken, err := crypto.GenerateAccessToken(cfg.JWTSecret, userID, "sitter", false)
+	userToken, err := crypto.GenerateAccessToken(cfg.JWTSecret, userID, "sitter", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestDefaultUI(t *testing.T) {
 	if err := db.Get(&userID, `INSERT INTO users (username, password_hash, is_admin, ui) VALUES ('sitter', 'x', false, 'full') RETURNING id`); err != nil {
 		t.Fatal(err)
 	}
-	userToken, err := crypto.GenerateAccessToken(cfg.JWTSecret, userID, "sitter", false)
+	userToken, err := crypto.GenerateAccessToken(cfg.JWTSecret, userID, "sitter", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}

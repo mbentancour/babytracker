@@ -294,7 +294,7 @@ func (h *AuthHandler) startSession(w http.ResponseWriter, r *http.Request, user 
 }
 
 func (h *AuthHandler) issueTokens(w http.ResponseWriter, r *http.Request, user *models.User) {
-	accessToken, err := crypto.GenerateAccessToken(h.cfg.JWTSecret, user.ID, user.Username, user.IsAdmin)
+	accessToken, err := crypto.GenerateAccessToken(h.cfg.JWTSecret, user.ID, user.Username, user.IsAdmin, user.SessionStamp)
 	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to generate token")
 		return

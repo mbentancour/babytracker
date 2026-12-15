@@ -33,11 +33,6 @@ func DeleteRefreshToken(db *sqlx.DB, tokenHash string) error {
 	return err
 }
 
-func DeleteUserRefreshTokens(db *sqlx.DB, userID int) error {
-	_, err := db.Exec(`DELETE FROM refresh_tokens WHERE user_id = $1`, userID)
-	return err
-}
-
 func CleanExpiredRefreshTokens(db *sqlx.DB) error {
 	_, err := db.Exec(`DELETE FROM refresh_tokens WHERE expires_at < NOW()`)
 	return err

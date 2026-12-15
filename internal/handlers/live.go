@@ -186,7 +186,9 @@ func (h *LiveHandler) viewer(r *http.Request) (userID int, until time.Time) {
 	// A token with no expiry is never issued; one would make a stream that
 	// never has to sign in again, so it is not taken here.
 	if claims, err := middleware.BearerClaims(h.cfg.JWTSecret, r); err == nil && claims.ExpiresAt != nil {
-		return claims.UserID, claims.ExpiresAt.Time
+		if user, err := middleware.SessionUser(h.db, claims); err == nil {
+			return user.ID, claims.ExpiresAt.Time
+		}
 	}
 	return 0, time.Time{}
 }
@@ -196,6 +198,11 @@ func (h *LiveHandler) viewer(r *http.Request) (userID int, until time.Time) {
 func (h *LiveHandler) Events(w http.ResponseWriter, r *http.Request) {
 	userID, until := h.viewer(r)
 	if userID == 0 {
+		pagination.WriteError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	session, err := watchSession(h.db, userID)
+	if err != nil {
 		pagination.WriteError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
@@ -246,6 +253,9 @@ func (h *LiveHandler) Events(w http.ResponseWriter, r *http.Request) {
 
 	heartbeat := time.NewTicker(liveHeartbeat)
 	defer heartbeat.Stop()
+	// Neither does it outlive the account, or a change of its password.
+	signedIn := time.NewTicker(sessionCheckInterval)
+	defer signedIn.Stop()
 	for {
 		select {
 		case _, open := <-ch:
@@ -254,6 +264,10 @@ func (h *LiveHandler) Events(w http.ResponseWriter, r *http.Request) {
 			}
 		case <-heartbeat.C:
 			if !send(": keep-alive\n\n") {
+				return
+			}
+		case <-signedIn.C:
+			if session.ended() {
 				return
 			}
 		case <-expired:

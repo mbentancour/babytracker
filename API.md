@@ -33,7 +33,9 @@ Use in requests:
 Authorization: Bearer <access_token>
 ```
 
-The access token lasts an hour. Renew it with:
+The access token lasts an hour, or until the account is deleted or its password
+changes: every request is checked against the account as it is now, so a change
+of role or admin status applies at once. Renew it with:
 
 ```
 POST /api/auth/refresh
@@ -1217,6 +1219,8 @@ Content-Type: application/json
 
 {"new_password": "new"}
 ```
+
+Either one signs the account out everywhere: its refresh tokens are deleted and its access tokens are refused from then on. When the password is the caller's own, the response is a new session in the shape of a login response (and sets the `refresh_token` cookie), so the device the change was made on stays signed in. API tokens are not affected.
 
 ---
 

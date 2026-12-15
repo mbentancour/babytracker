@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"regexp"
 	"sync"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/mbentancour/babytracker/internal/crypto"
@@ -208,6 +209,11 @@ func (h *DisplayHandler) Events(w http.ResponseWriter, r *http.Request) {
 		pagination.WriteError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	session, err := watchSession(h.db, userID)
+	if err != nil {
+		pagination.WriteError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
 
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -268,6 +274,10 @@ func (h *DisplayHandler) Events(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("\n\n"))
 	flusher.Flush()
 
+	// The stream ends with the account, or with a change of its password;
+	// the browser then has to sign in again to open the next one.
+	signedIn := time.NewTicker(sessionCheckInterval)
+	defer signedIn.Stop()
 	for {
 		select {
 		case cmd, ok := <-ch:
@@ -279,6 +289,10 @@ func (h *DisplayHandler) Events(w http.ResponseWriter, r *http.Request) {
 			w.Write(data)
 			w.Write([]byte("\n\n"))
 			flusher.Flush()
+		case <-signedIn.C:
+			if session.ended() {
+				return
+			}
 		case <-r.Context().Done():
 			return
 		}

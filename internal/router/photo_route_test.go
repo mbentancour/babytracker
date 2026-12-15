@@ -146,7 +146,7 @@ func (e *photoEnv) user(name string, access map[int]string) string {
 			e.t.Fatalf("no role named %q", role)
 		}
 	}
-	token, err := crypto.GenerateAccessToken(e.cfg.JWTSecret, id, name, false)
+	token, err := crypto.GenerateAccessToken(e.cfg.JWTSecret, id, name, false, "")
 	if err != nil {
 		e.t.Fatal(err)
 	}

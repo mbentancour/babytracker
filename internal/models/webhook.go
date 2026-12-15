@@ -92,13 +92,15 @@ func DeleteWebhook(db *sqlx.DB, id int, userID int, onlyToken *int) error {
 	return err
 }
 
-// GetActiveWebhooksForEvent returns the webhooks an event goes to. One that
-// was registered with an API token stops receiving events when the token
+// GetActiveWebhooksForEvent returns the webhooks an event goes to. Events
+// cover every child, so a webhook receives them only while its owner is an
+// admin, and one that was registered with an API token only until the token
 // expires.
 func GetActiveWebhooksForEvent(db *sqlx.DB, event string) ([]Webhook, error) {
 	var webhooks []Webhook
 	err := db.Select(&webhooks,
 		`SELECT w.* FROM webhooks w
+		 JOIN users u ON u.id = w.user_id AND u.is_admin
 		 LEFT JOIN api_tokens t ON t.id = w.api_token_id
 		 WHERE w.active = TRUE AND (w.events = '*' OR w.events LIKE '%' || $1 || '%')
 		   AND (t.id IS NULL OR t.expires_at IS NULL OR t.expires_at > NOW())`,
