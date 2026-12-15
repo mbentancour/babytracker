@@ -17,6 +17,11 @@ type Webhook struct {
 	LastTriggeredAt *time.Time `db:"last_triggered_at" json:"last_triggered_at"`
 	LastStatusCode  *int       `db:"last_status_code" json:"last_status_code"`
 	CreatedAt       time.Time  `db:"created_at" json:"created_at"`
+	// APITokenID is the API token the webhook was registered with, nil when
+	// it was created from a signed-in session or with an admin token. The
+	// webhook belongs to that token: it is deleted with it, and stops
+	// receiving events when it expires.
+	APITokenID *int `db:"api_token_id" json:"api_token_id"`
 }
 
 type WebhookInput struct {
@@ -27,11 +32,16 @@ type WebhookInput struct {
 	Active *bool  `json:"active"`
 }
 
-func ListWebhooks(db *sqlx.DB, userID int) ([]Webhook, error) {
+// ListWebhooks returns a user's webhooks. With onlyToken set, only the ones
+// registered with that API token: the limit for a token that is not an admin
+// one, here and in GetWebhook and DeleteWebhook.
+func ListWebhooks(db *sqlx.DB, userID int, onlyToken *int) ([]Webhook, error) {
 	var webhooks []Webhook
 	err := db.Select(&webhooks,
-		`SELECT * FROM webhooks WHERE user_id = $1 ORDER BY created_at DESC`,
-		userID,
+		`SELECT * FROM webhooks
+		 WHERE user_id = $1 AND ($2::int IS NULL OR api_token_id = $2)
+		 ORDER BY created_at DESC`,
+		userID, onlyToken,
 	)
 	if err != nil {
 		return nil, err
@@ -44,10 +54,24 @@ func ListWebhooks(db *sqlx.DB, userID int) ([]Webhook, error) {
 
 func CreateWebhook(db *sqlx.DB, w *Webhook) error {
 	return db.QueryRowx(
-		`INSERT INTO webhooks (user_id, name, url, secret, events, active)
-		 VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-		w.UserID, w.Name, w.URL, w.Secret, w.Events, w.Active,
+		`INSERT INTO webhooks (user_id, name, url, secret, events, active, api_token_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+		w.UserID, w.Name, w.URL, w.Secret, w.Events, w.Active, w.APITokenID,
 	).StructScan(w)
+}
+
+// GetWebhook returns one of a user's webhooks, or sql.ErrNoRows.
+func GetWebhook(db *sqlx.DB, id int, userID int, onlyToken *int) (*Webhook, error) {
+	var w Webhook
+	err := db.Get(&w,
+		`SELECT * FROM webhooks
+		 WHERE id = $1 AND user_id = $2 AND ($3::int IS NULL OR api_token_id = $3)`,
+		id, userID, onlyToken,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &w, nil
 }
 
 func UpdateWebhook(db *sqlx.DB, id int, userID int, updates map[string]any) (*Webhook, error) {
@@ -59,15 +83,25 @@ func UpdateWebhook(db *sqlx.DB, id int, userID int, updates map[string]any) (*We
 	return &w, err
 }
 
-func DeleteWebhook(db *sqlx.DB, id int, userID int) error {
-	_, err := db.Exec(`DELETE FROM webhooks WHERE id = $1 AND user_id = $2`, id, userID)
+func DeleteWebhook(db *sqlx.DB, id int, userID int, onlyToken *int) error {
+	_, err := db.Exec(
+		`DELETE FROM webhooks
+		 WHERE id = $1 AND user_id = $2 AND ($3::int IS NULL OR api_token_id = $3)`,
+		id, userID, onlyToken,
+	)
 	return err
 }
 
+// GetActiveWebhooksForEvent returns the webhooks an event goes to. One that
+// was registered with an API token stops receiving events when the token
+// expires.
 func GetActiveWebhooksForEvent(db *sqlx.DB, event string) ([]Webhook, error) {
 	var webhooks []Webhook
 	err := db.Select(&webhooks,
-		`SELECT * FROM webhooks WHERE active = TRUE AND (events = '*' OR events LIKE '%' || $1 || '%')`,
+		`SELECT w.* FROM webhooks w
+		 LEFT JOIN api_tokens t ON t.id = w.api_token_id
+		 WHERE w.active = TRUE AND (w.events = '*' OR w.events LIKE '%' || $1 || '%')
+		   AND (t.id IS NULL OR t.expires_at IS NULL OR t.expires_at > NOW())`,
 		event,
 	)
 	if err != nil {

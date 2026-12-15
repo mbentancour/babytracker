@@ -17,6 +17,24 @@ type APIToken struct {
 	CreatedAt   time.Time  `db:"created_at" json:"created_at"`
 }
 
+// What an API token may do, as stored in APIToken.Permissions. The token acts
+// as its owner, within this limit.
+const (
+	// TokenRead allows GET requests. Of the endpoints that administer the
+	// instance it reaches only the state of the backups.
+	TokenRead = "read"
+	// TokenReadWrite also allows the other methods: entries, children, tags
+	// and photos, starting a backup, and webhooks of its own.
+	TokenReadWrite = "read_write"
+	// TokenAdmin is everything the owner may do.
+	TokenAdmin = "admin"
+)
+
+// ValidTokenPermissions reports whether p is one of the Token* values.
+func ValidTokenPermissions(p string) bool {
+	return p == TokenRead || p == TokenReadWrite || p == TokenAdmin
+}
+
 type APITokenInput struct {
 	Name        string `json:"name"`
 	Permissions string `json:"permissions"`

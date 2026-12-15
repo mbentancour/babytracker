@@ -61,7 +61,11 @@ func (h *APITokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	permissions := input.Permissions
 	if permissions == "" {
-		permissions = "read"
+		permissions = models.TokenRead
+	}
+	if !models.ValidTokenPermissions(permissions) {
+		pagination.WriteError(w, http.StatusBadRequest, "permissions must be read, read_write or admin")
+		return
 	}
 
 	// Parse optional expiry (ISO-8601 / RFC 3339). Nil = no expiry (legacy

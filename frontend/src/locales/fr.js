@@ -580,6 +580,7 @@ export default {
   "settings.tokenPermissions": "Permissions",
   "settings.tokenRead": "Lecture seule",
   "settings.tokenReadWrite": "Lecture et écriture",
+  "settings.tokenAdmin": "Accès complet, administration comprise",
   "settings.tokenCreated": "Jeton créé — copiez-le maintenant !",
   "settings.tokenCopyWarning": "Ce jeton ne sera plus affiché. Conservez-le en lieu sûr.",
   "settings.noTokens": "Aucun jeton d'API",

@@ -257,12 +257,19 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 		r.Patch("/api/bmi/{id}/", bmiH.Update)
 		r.Delete("/api/bmi/{id}/", deleteH.DeleteBMI())
 
-		// API tokens (for external integrations)
-		r.Get("/api/tokens/", apiTokensH.List)
-		r.Post("/api/tokens/", apiTokensH.Create)
-		r.Delete("/api/tokens/{id}/", apiTokensH.Delete)
+		// API tokens (for external integrations) are managed from a
+		// signed-in session, or with a token that was given the admin
+		// permission: a token for logging entries is not one for handing out
+		// further access.
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.RequireAdminToken)
+			r.Get("/api/tokens/", apiTokensH.List)
+			r.Post("/api/tokens/", apiTokensH.Create)
+			r.Delete("/api/tokens/{id}/", apiTokensH.Delete)
+		})
 
-		// Webhooks
+		// Webhooks. An integration registers its own with its API token;
+		// the handlers keep such a token to the webhooks it registered.
 		r.Get("/api/webhooks/", webhooksH.List)
 		r.Post("/api/webhooks/", webhooksH.Create)
 		r.Patch("/api/webhooks/{id}/", webhooksH.Update)
@@ -284,6 +291,16 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 		r.Get("/api/display", displayH.GetState)
 		r.Put("/api/display", displayH.SetState)
 
+		// The state of the backups, and starting one, are for admins and
+		// for their API tokens of any permission: integrations report the
+		// first and offer the second.
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.RequireFreshAdminUser(db))
+			r.Get("/api/backups/", backupH.List)
+			r.Post("/api/backups/", backupH.Create)
+			r.Get("/api/backups/destinations", backupH.ListDestinations)
+		})
+
 		// Admin-only routes get a defence-in-depth fresh-admin check so a
 		// demoted admin can't exercise their access token's remaining TTL
 		// against destructive endpoints. Handlers still call requireAdmin for
@@ -292,13 +309,10 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 			r.Use(middleware.RequireFreshAdmin(db))
 
 			// Backups
-			r.Get("/api/backups/", backupH.List)
-			r.Post("/api/backups/", backupH.Create)
 			r.Get("/api/backups/download", backupH.Download)
 			r.Delete("/api/backups/", backupH.Delete)
 
 			// Backup destinations
-			r.Get("/api/backups/destinations", backupH.ListDestinations)
 			r.Post("/api/backups/destinations", backupH.CreateDestination)
 			r.Patch("/api/backups/destinations/{id}", backupH.UpdateDestination)
 			r.Delete("/api/backups/destinations/{id}", backupH.DeleteDestination)

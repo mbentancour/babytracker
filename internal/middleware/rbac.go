@@ -204,12 +204,25 @@ func RBAC(db *sqlx.DB) func(http.Handler) http.Handler {
 	}
 }
 
-// RequireFreshAdmin re-checks the current user's admin status against the
+// RequireFreshAdmin guards the endpoints that administer the instance: the
+// caller is an admin right now (RequireFreshAdminUser), and an API token
+// additionally has the admin permission (RequireAdminToken).
+func RequireFreshAdmin(db *sqlx.DB) func(http.Handler) http.Handler {
+	fresh := RequireFreshAdminUser(db)
+	return func(next http.Handler) http.Handler {
+		return RequireAdminToken(fresh(next))
+	}
+}
+
+// RequireFreshAdminUser re-checks the current user's admin status against the
 // database on every request. The JWT claim carries is_admin for the access
 // token's lifetime (15 min) so a demoted admin would otherwise retain privileges
 // until expiry — we can't afford that on destructive endpoints (restore,
 // destination CRUD, user management, shutdown). Composes on top of Auth.
-func RequireFreshAdmin(db *sqlx.DB) func(http.Handler) http.Handler {
+//
+// On its own it lets an admin's API tokens of any permission through, which
+// is for the few admin endpoints an integration is meant to use.
+func RequireFreshAdminUser(db *sqlx.DB) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			uid := GetUserID(r.Context())

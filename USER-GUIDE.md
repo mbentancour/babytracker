@@ -368,7 +368,7 @@ A fresh install ships with a single **Local** destination pointing at the server
 
 ### Integrations (admin only)
 
-- **API tokens:** Create tokens so external systems (Home Assistant, scripts, etc.) can read or write your data. Choose Read only or Read & Write scope.
+- **API tokens:** Create tokens so external systems (Home Assistant, scripts, etc.) can read or write your data. Choose Read only or Read & Write scope; Full access also lets the token administer the instance (users, backup downloads and restore, settings), so keep it for tools you trust as much as your own account.
 - **Webhooks:** Send HTTP notifications to another system whenever data changes. Useful for triggering automations outside BabyTracker.
 
 ### Server (admin only)

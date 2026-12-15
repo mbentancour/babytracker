@@ -536,6 +536,7 @@ export default {
   "settings.tokenPermissions": "Permissões",
   "settings.tokenRead": "Apenas leitura",
   "settings.tokenReadWrite": "Leitura e escrita",
+  "settings.tokenAdmin": "Acesso total, incluindo administração",
   "settings.tokenCreated": "Token criado — copie-o agora!",
   "settings.tokenCopyWarning": "Este token não voltará a ser apresentado. Guarde-o em segurança.",
   "settings.noTokens": "Sem tokens da API",

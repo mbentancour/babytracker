@@ -103,7 +103,15 @@ Use in requests:
 Authorization: Token <token>
 ```
 
-Permissions: `read` (GET only) or `read_write` (all methods).
+A token acts as the user who created it, within its permissions:
+
+| Permission | Allows |
+|---|---|
+| `read` (default) | `GET` requests, including the lists of backups and backup destinations |
+| `read_write` | Also creating, changing and deleting entries, children, tags and photos, controlling the display, starting a backup, and registering webhooks |
+| `admin` | Everything its owner can do: also users, roles, API tokens, backup downloads, deletion and restore, backup destinations, imports, settings and system controls |
+
+Any other value is refused with `400`.
 
 ---
 
@@ -705,6 +713,8 @@ DELETE /api/webhooks/{id}/     Delete
 ```
 
 `events` is `*` (all) or a comma-separated list of exact event names (see below). `secret` must be ≥16 chars — it's the HMAC-SHA256 key used to sign every delivery.
+
+A webhook registered with an API token that has no `admin` permission belongs to that token (`api_token_id`): the token lists and changes only its own webhooks, and they are deleted with the token and get no events once it has expired.
 
 ### Event delivery
 

@@ -19,6 +19,12 @@ const UserIDKey contextKey = "user_id"
 const UsernameKey contextKey = "username"
 const IsAdminKey contextKey = "is_admin"
 
+// TokenScopeKey holds the permissions of the API token a request was made
+// with (models.TokenRead, TokenReadWrite or TokenAdmin), and TokenIDKey its
+// id. Neither is set for a signed-in session.
+const TokenScopeKey contextKey = "token_scope"
+const TokenIDKey contextKey = "token_id"
+
 // Auth middleware that supports both JWT Bearer tokens and API tokens.
 // API tokens use "Token <token>" format, JWT uses "Bearer <token>".
 func Auth(jwtSecret string, db *sqlx.DB) func(http.Handler) http.Handler {
@@ -65,8 +71,13 @@ func Auth(jwtSecret string, db *sqlx.DB) func(http.Handler) http.Handler {
 					return
 				}
 
-				// Check permissions for write operations
-				if r.Method != http.MethodGet && apiToken.Permissions == "read" {
+				// What the token may do. Only GET and HEAD count as reads, and
+				// only a permission this code knows allows more than reading.
+				scope := apiToken.Permissions
+				if scope != models.TokenReadWrite && scope != models.TokenAdmin {
+					scope = models.TokenRead
+				}
+				if scope == models.TokenRead && r.Method != http.MethodGet && r.Method != http.MethodHead {
 					pagination.WriteError(w, http.StatusForbidden, "API token does not have write permission")
 					return
 				}
@@ -83,6 +94,8 @@ func Auth(jwtSecret string, db *sqlx.DB) func(http.Handler) http.Handler {
 				ctx := context.WithValue(r.Context(), UserIDKey, user.ID)
 				ctx = context.WithValue(ctx, UsernameKey, user.Username)
 				ctx = context.WithValue(ctx, IsAdminKey, user.IsAdmin)
+				ctx = context.WithValue(ctx, TokenScopeKey, scope)
+				ctx = context.WithValue(ctx, TokenIDKey, apiToken.ID)
 				next.ServeHTTP(w, r.WithContext(ctx))
 
 			default:
@@ -105,6 +118,32 @@ func BearerClaims(jwtSecret string, r *http.Request) (*crypto.Claims, error) {
 		return nil, errNoBearerToken
 	}
 	return crypto.ValidateAccessToken(jwtSecret, parts[1])
+}
+
+// RequireAdminToken keeps API tokens away from the endpoints that administer
+// the instance, unless the token was given the admin permission for it. A
+// token is handed to an integration to read or log entries; without this it
+// could also do whatever else its owner may, such as download a backup or
+// create further tokens.
+//
+// It only looks at the token: a signed-in session passes, and whether the
+// caller is an admin at all is for the checks around this one.
+func RequireAdminToken(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, scope, ok := APIToken(r.Context()); ok && scope != models.TokenAdmin {
+			pagination.WriteError(w, http.StatusForbidden, "API token does not have admin permission")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// APIToken returns the id and the permissions of the API token a request was
+// made with. ok is false for a signed-in session.
+func APIToken(ctx context.Context) (id int, scope string, ok bool) {
+	scope, ok = ctx.Value(TokenScopeKey).(string)
+	id, _ = ctx.Value(TokenIDKey).(int)
+	return id, scope, ok
 }
 
 func GetUserID(ctx context.Context) int {
