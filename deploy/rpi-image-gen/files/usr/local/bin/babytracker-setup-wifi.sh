@@ -3,12 +3,17 @@
 # Usage:
 #   setup-wifi.sh <SSID> <PASSWORD>
 #   setup-wifi.sh <SSID> <PASSWORD> <addr/cidr> <gateway> [dns,csv]   (static IP)
+# A PASSWORD of "-" means the password is the first line of standard input,
+# which keeps it out of the process list and sudo's log.
 # Must be run as root (via sudoers entry for babytracker user).
 set -euo pipefail
 exec >> /var/log/babytracker-setup.log 2>&1
 
 SSID="${1:?SSID required}"
 PASSWORD="${2:-}"
+if [ "${PASSWORD}" = "-" ]; then
+    IFS= read -r PASSWORD || true
+fi
 STATIC_ADDR="${3:-}"
 STATIC_GATEWAY="${4:-}"
 STATIC_DNS="${5:-1.1.1.1,8.8.8.8}"

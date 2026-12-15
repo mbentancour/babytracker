@@ -173,3 +173,27 @@ func TestForwardingHeadersFromClientsAreIgnored(t *testing.T) {
 		t.Error("the session cookie is not Secure behind a reverse proxy that terminates TLS")
 	}
 }
+
+// The first-run network setup is there until the device has been set up, and
+// then none of it is: not the status either, which looks at the network
+// interfaces for anyone who asks.
+func TestNetworkSetupIsThereOnlyInSetupMode(t *testing.T) {
+	e := newPhotoEnv(t)
+	get := func(path string) int {
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec.Code
+	}
+
+	for _, path := range []string{"/api/setup/status", "/api/setup/wifi/scan"} {
+		if code := get(path); code != http.StatusNotFound {
+			t.Errorf("GET %s on a device that is set up: got %d, want 404", path, code)
+		}
+	}
+
+	e.cfg.SetSetupMode(true)
+	defer e.cfg.SetSetupMode(false)
+	if code := get("/api/setup/status"); code != http.StatusOK {
+		t.Errorf("GET /api/setup/status in setup mode: got %d, want 200", code)
+	}
+}
