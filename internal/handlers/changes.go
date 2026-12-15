@@ -22,7 +22,7 @@ func NewChangesHandler(db *sqlx.DB) *ChangesHandler {
 }
 
 func (h *ChangesHandler) List(w http.ResponseWriter, r *http.Request) {
-	accessible, ok := accessibleChildren(w, r, h.db)
+	accessible, ok := readableChildren(w, r, h.db, "changes")
 	if !ok {
 		return
 	}

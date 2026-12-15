@@ -650,7 +650,7 @@ GET /api/export/csv?child=1&type=all
 
 Types: `all`, `feedings`, `sleep`, `changes`, `tummy_times`, `weight`, `height`, `head_circumference`, `temperature`, `pumping`, `milk_waste`, `medications`, `milestones`
 
-Returns a CSV file download.
+Returns a CSV file download. Each type needs `read` on its feature for the child (403 otherwise); `all` holds the types the caller may read.
 
 The feedings table ends with `Left Duration` and `Right Duration` (`HH:MM:SS`), and the pumping table with `Left Amount` and `Right Amount`; they are empty for an entry that doesn't record its two sides. They come after the columns that were already there, which keep their positions.
 
@@ -688,6 +688,8 @@ Predefined roles: `parent` (full write), `caregiver` (write daily, read measurem
 Permission levels: `none`, `read`, `write`
 
 A user who is not an admin needs `write` on a feature, for the child concerned, to create, change or delete its entries. For a create that is the child in the request body, whatever else the request names; for a change or a delete it is the child the entry belongs to. A request without that access is answered with 403.
+
+Reading needs `read` on the feature. A list requested without `?child=` holds the entries of the children the caller has that for; with `?child=`, a child without it is answered with 403.
 
 Features: `feeding`, `sleep`, `diaper`, `tummy`, `temp`, `weight`, `height`, `headcirc`, `pumping`, `bmi`, `medication`, `milestone`, `note`, `photo`
 

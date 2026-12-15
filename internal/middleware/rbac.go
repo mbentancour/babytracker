@@ -35,7 +35,6 @@ var pathFeatureMap = map[string]string{
 	"/api/photos/":             "photo",
 	"/api/timers/":             "feeding",
 	"/api/gallery/":            "photo",
-	"/api/export/csv":          "note", // Export needs at least read access
 }
 
 // Paths that bypass RBAC entirely (auth still required)
@@ -112,6 +111,12 @@ func RBAC(db *sqlx.DB) func(http.Handler) http.Handler {
 
 			// Media paths — authenticated is enough
 			if strings.HasPrefix(path, "/api/media/") {
+				next.ServeHTTP(w, r)
+				return
+			}
+			// The export answers to the feature of each kind of entry it is
+			// asked for, which the handler works out (ExportCSV).
+			if path == "/api/export/csv" {
 				next.ServeHTTP(w, r)
 				return
 			}

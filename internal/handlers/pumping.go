@@ -22,7 +22,7 @@ func NewPumpingHandler(db *sqlx.DB) *PumpingHandler {
 }
 
 func (h *PumpingHandler) List(w http.ResponseWriter, r *http.Request) {
-	accessible, ok := accessibleChildren(w, r, h.db)
+	accessible, ok := readableChildren(w, r, h.db, "pumping")
 	if !ok {
 		return
 	}

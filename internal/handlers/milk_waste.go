@@ -23,7 +23,7 @@ func NewMilkWasteHandler(db *sqlx.DB) *MilkWasteHandler {
 }
 
 func (h *MilkWasteHandler) List(w http.ResponseWriter, r *http.Request) {
-	accessible, ok := accessibleChildren(w, r, h.db)
+	accessible, ok := readableChildren(w, r, h.db, "milk_waste")
 	if !ok {
 		return
 	}
@@ -148,10 +148,11 @@ func (h *MilkStockHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 	// The RBAC middleware already checked ?child= against the pumping feature,
 	// but this endpoint returns a whole-history aggregate off a single query
-	// param, so it re-checks against the caller's own accessible set rather
-	// than trusting the middleware to be the only gate. (Admins get every
-	// child back from accessibleChildren, so they pass without a special case.)
-	accessible, ok := accessibleChildren(w, r, h.db)
+	// param, so it re-checks against the children the caller may read it for
+	// rather than trusting the middleware to be the only gate. (Admins get
+	// every child back from readableChildren, so they pass without a special
+	// case.)
+	accessible, ok := readableChildren(w, r, h.db, "milk_waste")
 	if !ok {
 		return
 	}

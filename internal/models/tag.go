@@ -91,10 +91,10 @@ func GetTagsByEntityType(db *sqlx.DB, entityType string) (map[int][]Tag, error) 
 // GetTagsByEntityTypeForChildren is the tenancy-scoped variant of
 // GetTagsByEntityType. It joins entry_tags against the entity's source table
 // (via TagEntityTypeToTable) and returns only rows whose child_id is in the
-// caller's accessible set. Unknown entity types return an empty result — the
+// given set: the children whose entries of that type the caller may read
+// (GetReadableChildIDs). Unknown entity types return an empty result — the
 // allow-list keeps the fmt.Sprintf safe even though the join target is
-// dynamic. Admins should pass the full accessible set from
-// GetAccessibleChildIDs; non-admins their own.
+// dynamic.
 func GetTagsByEntityTypeForChildren(db *sqlx.DB, entityType string, childIDs []int) (map[int][]Tag, error) {
 	table, ok := TagEntityTypeToTable[entityType]
 	if !ok || len(childIDs) == 0 {

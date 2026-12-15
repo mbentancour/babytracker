@@ -21,7 +21,7 @@ func NewBMIHandler(db *sqlx.DB) *BMIHandler {
 }
 
 func (h *BMIHandler) List(w http.ResponseWriter, r *http.Request) {
-	accessible, ok := accessibleChildren(w, r, h.db)
+	accessible, ok := readableChildren(w, r, h.db, "bmi")
 	if !ok {
 		return
 	}
