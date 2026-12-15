@@ -16,6 +16,7 @@ import (
 	"github.com/mbentancour/babytracker/internal/crypto"
 	"github.com/mbentancour/babytracker/internal/middleware"
 	"github.com/mbentancour/babytracker/internal/models"
+	"github.com/mbentancour/babytracker/internal/outbound"
 )
 
 const (
@@ -137,7 +138,7 @@ func TestWebhookSecretIsEncryptedAtRest(t *testing.T) {
 	db := setupDB(t)
 	useSecretsKey(t, "the key of this installation")
 	admin := mkUser(t, db, "admin", true)
-	h := NewWebhooksHandler(db)
+	h := NewWebhooksHandler(db, outbound.Policy{Private: true})
 
 	rec := asAdmin(h.Create, http.MethodPost, "/api/webhooks/", fmt.Sprintf(
 		`{"name":"home","url":"https://ha.example/api/webhook/abc","secret":%q,"events":"*"}`, testWebhookSecret), admin, nil)

@@ -17,6 +17,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/mbentancour/babytracker/internal/crypto"
 	"github.com/mbentancour/babytracker/internal/models"
+	"github.com/mbentancour/babytracker/internal/outbound"
 )
 
 // Event is the payload shape we send over the wire. The same shape is stored
@@ -55,7 +57,7 @@ var (
 
 // Init creates the process-wide dispatcher and starts its worker. Safe to
 // call more than once — subsequent calls are no-ops.
-func Init(db *sqlx.DB) {
+func Init(db *sqlx.DB, reach outbound.Policy) {
 	initMu.Lock()
 	defer initMu.Unlock()
 	if singleton != nil {
@@ -67,10 +69,21 @@ func Init(db *sqlx.DB) {
 		// be unusual. Once full we drop (with a log) rather than blocking
 		// the HTTP request that's trying to enqueue.
 		ch:     make(chan Event, 256),
-		client: &http.Client{Timeout: 5 * time.Second},
+		client: deliveryClient(reach),
 	}
 	go singleton.run()
 	slog.Info("webhook dispatcher started")
+}
+
+// deliveryClient sends a delivery to the address its webhook was registered
+// for, if that is within reach, and nowhere else: a redirect is an answer,
+// not somewhere to send the event next.
+func deliveryClient(reach outbound.Policy) *http.Client {
+	client := reach.Client(5 * time.Second)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	return client
 }
 
 // Fire enqueues an event for delivery. Returns without error even if the
@@ -140,6 +153,15 @@ func (d *Dispatcher) deliver(w models.Webhook, body []byte, eventName string) {
 		return
 	}
 
+	status := d.send(w, body, eventName)
+	if err := models.UpdateWebhookStatus(d.db, w.ID, status); err != nil {
+		slog.Warn("webhook status update failed", "webhook_id", w.ID, "error", err)
+	}
+}
+
+// send makes the delivery attempts and returns the status of the last
+// response, 0 when there was none.
+func (d *Dispatcher) send(w models.Webhook, body []byte, eventName string) int {
 	sig := signBody(w.Secret, body)
 	status := 0
 	for attempt := 0; attempt < len(deliveryRetries)+1; attempt++ {
@@ -148,6 +170,11 @@ func (d *Dispatcher) deliver(w models.Webhook, body []byte, eventName string) {
 		cancel()
 		if err == nil && code >= 200 && code < 300 {
 			status = code
+			break
+		}
+		if errors.Is(err, outbound.ErrNotAllowed) {
+			// Trying again changes nothing about where the URL leads.
+			slog.Warn("webhook not delivered: its URL leads to an address webhooks are not sent to (WEBHOOK_ALLOW)", "webhook_id", w.ID, "url", w.URL, "error", err)
 			break
 		}
 		if err != nil {
@@ -160,9 +187,7 @@ func (d *Dispatcher) deliver(w models.Webhook, body []byte, eventName string) {
 			time.Sleep(deliveryRetries[attempt])
 		}
 	}
-	if err := models.UpdateWebhookStatus(d.db, w.ID, status); err != nil {
-		slog.Warn("webhook status update failed", "webhook_id", w.ID, "error", err)
-	}
+	return status
 }
 
 func (d *Dispatcher) postOnce(ctx context.Context, url string, body []byte, sig, eventName string) (int, error) {

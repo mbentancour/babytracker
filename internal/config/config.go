@@ -6,12 +6,15 @@ import (
 	"io/fs"
 	"log/slog"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"unicode"
+
+	"github.com/mbentancour/babytracker/internal/outbound"
 )
 
 type Config struct {
@@ -41,6 +44,10 @@ type Config struct {
 	// TrustedProxies is TRUSTED_PROXIES as given: the reverse proxies whose
 	// forwarding headers count — see middleware.ParseTrustedProxies.
 	TrustedProxies string
+
+	// WebhookAllow is WEBHOOK_ALLOW: addresses webhooks may be delivered to
+	// besides public and private-network ones — see WebhookReach.
+	WebhookAllow []netip.Prefix
 
 	// OIDC configures sign-in through an OpenID Connect provider. Off unless
 	// both OIDC_ISSUER_URL and OIDC_CLIENT_ID are set — see OIDCConfig.
@@ -146,6 +153,13 @@ func splitList(raw string) []string {
 	})
 }
 
+// WebhookReach is where webhooks may be delivered: public addresses and the
+// private networks, where a Home Assistant usually is, but not this machine
+// or link-local addresses unless WEBHOOK_ALLOW lists them.
+func (c *Config) WebhookReach() outbound.Policy {
+	return outbound.Policy{Private: true, Also: c.WebhookAllow}
+}
+
 func (c *Config) IsProxyMode() bool {
 	return c.ProxyURL != ""
 }
@@ -200,6 +214,11 @@ func New() *Config {
 	}
 	c.KeepDatabaseSuperuser = os.Getenv("DATABASE_KEEP_SUPERUSER") == "true"
 	c.TrustedProxies = os.Getenv("TRUSTED_PROXIES")
+	allow, err := outbound.ParseAllow(os.Getenv("WEBHOOK_ALLOW"))
+	if err != nil {
+		slog.Error("WEBHOOK_ALLOW: leaving out what could not be read", "error", err)
+	}
+	c.WebhookAllow = allow
 	c.setupMode.Store(fileExists(filepath.Join(dataDir, ".needs-setup")))
 	return c
 }

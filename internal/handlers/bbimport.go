@@ -7,12 +7,14 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/mbentancour/babytracker/internal/middleware"
+	"github.com/mbentancour/babytracker/internal/outbound"
 	"github.com/mbentancour/babytracker/internal/pagination"
 )
 
@@ -59,7 +61,7 @@ func (h *BBImportHandler) Import(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := bbClient()
 	stats := map[string]int{}
 
 	// 1. Import children
@@ -220,6 +222,19 @@ func (h *BBImportHandler) Import(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// maxBBPage bounds one page of 100 entries from the other server.
+const maxBBPage = 16 << 20
+
+// bbReach is where the import may connect: public addresses only.
+var bbReach = outbound.Policy{}
+
+// bbClient fetches from the Baby Buddy server. validateBBURL looks at what
+// the server's name resolves to when it is asked; the client makes the same
+// check on every address it connects to, after a redirect too.
+func bbClient() *http.Client {
+	return bbReach.Client(30 * time.Second)
+}
+
 func bbFetchAll(client *http.Client, baseURL, token, endpoint string) []json.RawMessage {
 	var all []json.RawMessage
 	url := baseURL + endpoint + "?limit=100&offset=0"
@@ -237,11 +252,15 @@ func bbFetchAll(client *http.Client, baseURL, token, endpoint string) []json.Raw
 			break
 		}
 
-		body, _ := io.ReadAll(resp.Body)
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxBBPage+1))
 		resp.Body.Close()
 
 		if resp.StatusCode != 200 {
 			slog.Warn("bb import: non-200 response", "url", url, "status", resp.StatusCode)
+			break
+		}
+		if err != nil || len(body) > maxBBPage {
+			slog.Warn("bb import: page unreadable or too large", "url", url, "error", err)
 			break
 		}
 
@@ -318,14 +337,6 @@ func validateBBURL(rawURL string) error {
 // everything else (private RFC1918/ULA, loopback, link-local, multicast,
 // unspecified, and the cloud metadata address) is rejected for SSRF safety.
 func isPublicIP(ip net.IP) bool {
-	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified() || ip.IsPrivate() {
-		return false
-	}
-	// 169.254.169.254 is link-local (already blocked) but pin it explicitly
-	// in case the classification ever changes.
-	if ip.Equal(net.ParseIP("169.254.169.254")) {
-		return false
-	}
-	return true
+	addr, ok := netip.AddrFromSlice(ip)
+	return ok && bbReach.Allows(addr)
 }

@@ -138,7 +138,7 @@ func main() {
 		// Webhook dispatcher — handlers fire activity events and a
 		// background worker delivers them to subscribers (e.g. the HA
 		// integration) so push-based updates are possible without polling.
-		webhooks.Init(db)
+		webhooks.Init(db, cfg.WebhookReach())
 
 		// Resolve TLS config: env vars take precedence, then DB tls_config, then DB tls_domain.
 		// Credentials from DB flow straight into acmeCfg below — we don't stamp them
