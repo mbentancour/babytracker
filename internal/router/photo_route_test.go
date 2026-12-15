@@ -855,6 +855,86 @@ func TestSharedPhotosCanBeClaimed(t *testing.T) {
 	}
 }
 
+// The web app names the child of a gallery upload in a form field and the
+// children of a tagging request in a list, so neither request has a child
+// where the access middleware looks for one. Whoever may write to a gallery
+// gets through to the handlers, which check each child that is named.
+func TestGalleryWritesAsTheWebAppSendsThem(t *testing.T) {
+	e := newPhotoEnv(t)
+	e.role("feeder", map[string]string{"feeding": "write"})
+	parentA := e.user("parentA", map[int]string{e.childA: "parent", e.childB: "viewer"})
+	others := map[string]string{
+		"read-only access to the gallery": e.user("viewerA", map[int]string{e.childA: "viewer"}),
+		"a role without photos":           e.user("feederA", map[int]string{e.childA: "feeder"}),
+		"no children":                     e.user("stranger", nil),
+	}
+
+	upload := func(token string, childID int) (int, map[string]any) {
+		return e.upload(token, "/api/photos/", "photos", "p.png", "image/png", pngBytes, map[string]string{"child": itoa(childID)})
+	}
+	tag := func(token, name string, childIDs ...int) int {
+		body, _ := json.Marshal(map[string]any{"filename": name, "child_ids": childIDs})
+		code, _ := e.send(token, http.MethodPost, "/api/gallery/tag", string(body))
+		return code
+	}
+
+	code, out := upload(parentA, e.childA)
+	photos, _ := out["photos"].([]any)
+	if code != http.StatusCreated || len(photos) != 1 {
+		t.Fatalf("uploading to a gallery one may write = %d %v", code, out)
+	}
+	uploaded := photos[0].(map[string]any)["filename"].(string)
+	if listed := e.gallery(parentA, e.childA); listed[uploaded] != "photo" {
+		t.Errorf("the gallery lists %v after the upload of %s", listed, uploaded)
+	}
+
+	stored := fmt.Sprint(e.files())
+	for who, token := range others {
+		if code, out := upload(token, e.childA); code != http.StatusForbidden {
+			t.Errorf("uploading with %s = %d %v, want 403", who, code, out)
+		}
+	}
+	if code, out := upload(parentA, e.childB); code != http.StatusForbidden {
+		t.Errorf("uploading to a gallery one may only read = %d %v, want 403", code, out)
+	}
+	if now := fmt.Sprint(e.files()); now != stored {
+		t.Errorf("refused uploads changed the photos directory: %s, was %s", now, stored)
+	}
+	if n := e.count(`SELECT count(*) FROM photo_children WHERE child_id = $1`, e.childB); n != 0 {
+		t.Errorf("%d photos were added to the gallery that is read-only", n)
+	}
+
+	e.put("IMG_0001.jpg", jpegBytes)
+	for who, token := range others {
+		if code := tag(token, "IMG_0001.jpg", e.childA); code != http.StatusForbidden {
+			t.Errorf("tagging with %s: %d, want 403", who, code)
+		}
+	}
+	if code := tag(parentA, "IMG_0001.jpg", e.childB); code != http.StatusForbidden {
+		t.Errorf("tagging for a gallery one may only read: %d, want 403", code)
+	}
+	if tags := e.tags("IMG_0001.jpg"); len(tags) != 0 {
+		t.Errorf("refused requests tagged the photo with %v", tags)
+	}
+	if code := tag(parentA, "IMG_0001.jpg", e.childA); code != http.StatusOK {
+		t.Fatalf("tagging for a gallery one may write: %d", code)
+	}
+	if tags := e.tags("IMG_0001.jpg"); fmt.Sprint(tags) != fmt.Sprint([]int{e.childA}) {
+		t.Errorf("tags are %v", tags)
+	}
+	if code := tag(parentA, "IMG_0001.jpg"); code != http.StatusOK {
+		t.Errorf("untagging: %d", code)
+	}
+	if tags := e.tags("IMG_0001.jpg"); len(tags) != 0 {
+		t.Errorf("after untagging, tags are %v", tags)
+	}
+
+	// Every other creation still has to say which child it is for.
+	if code, out := e.send(parentA, http.MethodPost, "/api/notes/", `{"note":"x"}`); code != http.StatusBadRequest {
+		t.Errorf("a note without a child = %d %v, want 400", code, out)
+	}
+}
+
 // A profile picture that is replaced stays the child's: it moves to the
 // child's gallery instead of becoming a file that belongs to nobody.
 func TestReplacedPictureStaysWithTheChild(t *testing.T) {

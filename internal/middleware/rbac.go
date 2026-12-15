@@ -64,6 +64,16 @@ var adminWritePaths = map[string]bool{
 // real child_id and checks ownership; the middleware just lets them through.
 var timerActionPath = regexp.MustCompile(`^/api/timers/\d+/(pause|resume)/$`)
 
+// POSTs that write to galleries and name their children where the middleware
+// does not look: an upload names its child in a form field, and the tagging
+// request names a set of them. PhotosHandler.Upload and GalleryHandler.TagPhoto
+// check every child they write to; the middleware only asks that the caller
+// may write to some child's gallery.
+var galleryWritePaths = map[string]bool{
+	"/api/photos/":     true,
+	"/api/gallery/tag": true,
+}
+
 // RBAC middleware checks per-child, per-feature permissions for non-admin users.
 func RBAC(db *sqlx.DB) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -152,6 +162,19 @@ func RBAC(db *sqlx.DB) func(http.Handler) http.Handler {
 			// Determine child ID from query param or request body
 			childID := getChildIDFromRequest(r)
 			if childID == 0 && r.Method == http.MethodPost && timerActionPath.MatchString(path) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if childID == 0 && r.Method == http.MethodPost && galleryWritePaths[path] {
+				perms, err := models.LoadPermissions(db, userID)
+				if err != nil {
+					pagination.WriteError(w, http.StatusInternalServerError, "access check failed")
+					return
+				}
+				if len(perms.ChildrenWith("photo", true)) == 0 {
+					pagination.WriteError(w, http.StatusForbidden, "you don't have write access to any child's photos")
+					return
+				}
 				next.ServeHTTP(w, r)
 				return
 			}
