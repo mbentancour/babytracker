@@ -161,13 +161,29 @@ docker compose -f deploy/docker/docker-compose.yml up -d
 This starts two containers: the BabyTracker app and PostgreSQL 18.
 
 - Default port: **443** (HTTPS)
-- Database data persisted in the `pgdata` volume.
+- The database is kept in the `pgdata` volume, and the app's data directory (photos, local backups, certificates, the generated JWT secret) in the `appdata` volume.
 
-To set a JWT secret (recommended for production):
+`JWT_SECRET` can stay unset: the app creates one and keeps it in `appdata`. To set your own, put it in the `.env` file next to the compose file, so that every start uses the same one.
+
+### Moving an existing installation onto the `appdata` volume
+
+Started from a compose file without the `appdata` volume, the app keeps its data directory inside the container, where it is lost when the container is recreated. Copy it into the volume before the app first starts on it:
 
 ```bash
-JWT_SECRET=your-secret-here docker compose -f deploy/docker/docker-compose.yml up -d
+# Stop the app and copy its data directory out of the old container
+docker compose -f deploy/docker/docker-compose.yml stop app
+docker compose -f deploy/docker/docker-compose.yml cp app:/var/lib/babytracker - > babytracker-data.tar
+
+# Get the new version, and unpack the copy into its volume
+git pull
+docker compose -f deploy/docker/docker-compose.yml build --pull
+docker compose -f deploy/docker/docker-compose.yml run --rm --no-deps -T --entrypoint tar app -xf - -C /var/lib < babytracker-data.tar
+
+# Start it
+docker compose -f deploy/docker/docker-compose.yml up -d
 ```
+
+`babytracker-data.tar` holds the JWT secret and the certificate's key: delete it once the photos show up in the app.
 
 ### Environment variables
 
@@ -262,12 +278,15 @@ All configuration is done through environment variables.
 
 **Home Assistant add-on:** Update through the HA UI (**Settings > Add-ons > BabyTracker > Update**).
 
-**Docker Compose:**
+**Docker Compose:** (an installation without the `appdata` volume: [move its data onto it](#moving-an-existing-installation-onto-the-appdata-volume) instead)
 
 ```bash
-docker compose -f deploy/docker/docker-compose.yml pull
+git pull
+docker compose -f deploy/docker/docker-compose.yml build --pull
 docker compose -f deploy/docker/docker-compose.yml up -d
 ```
+
+`build --pull` also fetches the current base images, and with them the Go toolchain and system packages the app is built on.
 
 **Manual:** Pull the latest code, rebuild the frontend and Go binary, then restart the process.
 

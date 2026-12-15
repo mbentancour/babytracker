@@ -52,6 +52,11 @@ services:
       OIDC_ADMIN_GROUP: ${OIDC_ADMIN_GROUP:-}
       OIDC_ALLOWED_GROUPS: ${OIDC_ALLOWED_GROUPS:-}
       OIDC_DISABLE_PASSWORD_LOGIN: ${OIDC_DISABLE_PASSWORD_LOGIN:-false}
+    volumes:
+      # The app's data directory: photos, local backups, certificates, the
+      # generated JWT secret and the first-run marker. Outside a volume it is
+      # part of the container and goes when the container is recreated.
+      - appdata:/var/lib/babytracker
     depends_on:
       db:
         condition: service_healthy
@@ -59,3 +64,4 @@ services:
 
 volumes:
   pgdata:
+  appdata:

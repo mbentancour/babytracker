@@ -33,6 +33,11 @@ services:
       JWT_SECRET: ${JWT_SECRET:-}
       UNIT_SYSTEM: ${UNIT_SYSTEM:-metric}
       DEMO_MODE: ${DEMO_MODE:-false}
+    volumes:
+      # The app's data directory: photos, local backups, certificates, the
+      # generated JWT secret and the first-run marker. Outside a volume it is
+      # part of the container and goes when the container is recreated.
+      - appdata:/var/lib/babytracker
     depends_on:
       db:
         condition: service_healthy
@@ -40,3 +45,4 @@ services:
 
 volumes:
   pgdata:
+  appdata:

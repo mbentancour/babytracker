@@ -39,6 +39,9 @@ RUN apk add --no-cache ca-certificates tzdata postgresql18-client && \
     adduser -D -h /var/lib/babytracker babytracker
 USER babytracker
 WORKDIR /var/lib/babytracker
+# The data directory (DATA_DIR): started without a volume of its own for it,
+# a container still gets one that outlives it.
+VOLUME /var/lib/babytracker
 COPY --from=go-builder /babytracker /usr/local/bin/babytracker
 EXPOSE 443
 ENTRYPOINT ["babytracker"]
