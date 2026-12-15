@@ -568,6 +568,7 @@ export default {
   "settings.tokenPermissions": "Tilladelser",
   "settings.tokenRead": "Kun læsning",
   "settings.tokenReadWrite": "Læsning og skrivning",
+  "settings.tokenAdmin": "Fuld adgang, inklusive administration",
   "settings.tokenCreated": "Token oprettet — kopier det nu!",
   "settings.tokenCopyWarning": "Dette token vises ikke igen. Gem det sikkert.",
   "settings.noTokens": "Ingen API-tokens",

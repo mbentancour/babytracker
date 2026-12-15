@@ -35,9 +35,10 @@ func migrationsUpTo(t *testing.T, all fs.FS, last string) fs.FS {
 	return subset
 }
 
-// Migration 023 clears entry photos that are not plain file names, keeps the
-// others, and has the database refuse such values afterwards.
-func TestMigrationClearsPhotoPaths(t *testing.T) {
+// migratedTo returns a connection to a new database that has the migrations
+// up to and including last, and a function that applies the rest.
+func migratedTo(t *testing.T, last string) (*pgx.Conn, func() error) {
+	t.Helper()
 	base := os.Getenv("TEST_DATABASE_URL")
 	if base == "" {
 		t.Skip("set TEST_DATABASE_URL to run migration tests")
@@ -47,9 +48,9 @@ func TestMigrationClearsPhotoPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close(ctx)
+	t.Cleanup(func() { admin.Close(ctx) })
 
-	name := fmt.Sprintf("babytracker_migration_test_%d", os.Getpid())
+	name := fmt.Sprintf("babytracker_migration_test_%d_%s", os.Getpid(), last)
 	drop := `DROP DATABASE IF EXISTS ` + name + ` WITH (FORCE)`
 	if _, err := admin.Exec(ctx, drop); err != nil {
 		t.Fatalf("drop leftover test database: %v", err)
@@ -57,11 +58,11 @@ func TestMigrationClearsPhotoPaths(t *testing.T) {
 	if _, err := admin.Exec(ctx, `CREATE DATABASE `+name); err != nil {
 		t.Fatalf("create test database (the TEST_DATABASE_URL role needs CREATEDB): %v", err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if _, err := admin.Exec(ctx, drop); err != nil {
 			t.Logf("drop test database %s: %v", name, err)
 		}
-	}()
+	})
 	u, err := url.Parse(base)
 	if err != nil {
 		t.Fatal(err)
@@ -69,17 +70,25 @@ func TestMigrationClearsPhotoPaths(t *testing.T) {
 	u.Path = "/" + name
 
 	all := os.DirFS("../../cmd/babytracker/migrations")
-	if err := RunMigrations(u.String(), migrationsUpTo(t, all, "022")); err != nil {
+	if err := RunMigrations(u.String(), migrationsUpTo(t, all, last)); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := pgx.Connect(ctx, u.String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close(ctx)
+	t.Cleanup(func() { conn.Close(ctx) })
+	return conn, func() error { return RunMigrations(u.String(), all) }
+}
+
+// Migration 023 clears entry photos that are not plain file names, keeps the
+// others, and has the database refuse such values afterwards.
+func TestMigrationClearsPhotoPaths(t *testing.T) {
+	conn, finish := migratedTo(t, "022")
+	ctx := context.Background()
 
 	var child int
-	err = conn.QueryRow(ctx,
+	err := conn.QueryRow(ctx,
 		`INSERT INTO children (first_name, last_name, birth_date) VALUES ('A', 'B', '2026-01-01') RETURNING id`).Scan(&child)
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +127,7 @@ func TestMigrationClearsPhotoPaths(t *testing.T) {
 		}
 	}
 
-	if err := RunMigrations(u.String(), all); err != nil {
+	if err := finish(); err != nil {
 		t.Fatalf("migrating a database that holds photo paths: %v", err)
 	}
 
@@ -153,5 +162,61 @@ func TestMigrationClearsPhotoPaths(t *testing.T) {
 				t.Errorf("%s: the database refuses %q as a photo: %v", table, photo, err)
 			}
 		}
+	}
+}
+
+// Migration 024 leaves the API token permissions it knows alone, turns every
+// other value into read, and has the database refuse such values afterwards.
+func TestMigrationNormalisesTokenPermissions(t *testing.T) {
+	conn, finish := migratedTo(t, "023")
+	ctx := context.Background()
+
+	var user int
+	err := conn.QueryRow(ctx,
+		`INSERT INTO users (username, password_hash) VALUES ('admin', 'x') RETURNING id`).Scan(&user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(name string, permissions any) error {
+		_, err := conn.Exec(ctx,
+			`INSERT INTO api_tokens (user_id, name, token_hash, permissions) VALUES ($1, $2, $2, $3)`, user, name, permissions)
+		return err
+	}
+	before := map[string]any{
+		"read": "read", "read_write": "read_write", "admin": "admin",
+		"capitalised": "Read", "readonly": "readonly", "none": "none", "write": "write", "empty": "", "null": nil,
+	}
+	for name, permissions := range before {
+		if err := put(name, permissions); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := finish(); err != nil {
+		t.Fatalf("migrating a database that holds unknown token permissions: %v", err)
+	}
+
+	rows, err := conn.Query(ctx, `SELECT name || '=' || permissions FROM api_tokens ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"admin=admin", "capitalised=read", "empty=read", "none=read", "null=read",
+		"read=read", "read_write=read_write", "readonly=read", "write=read",
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("token permissions after the migration are %q, want %q", got, want)
+	}
+	for _, permissions := range []any{"Read", "write", "", nil} {
+		if err := put(fmt.Sprintf("late-%v", permissions), permissions); err == nil {
+			t.Errorf("the database still accepts %v as token permissions", permissions)
+		}
+	}
+	if err := put("late-admin", "admin"); err != nil {
+		t.Errorf("the database refuses admin as token permissions: %v", err)
 	}
 }

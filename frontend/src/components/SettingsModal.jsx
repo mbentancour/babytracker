@@ -2604,6 +2604,7 @@ function APITokensSection() {
               options={[
                 { value: "read", label: t("settings.tokenRead") },
                 { value: "read_write", label: t("settings.tokenReadWrite") },
+                { value: "admin", label: t("settings.tokenAdmin") },
               ]}
             />
           </FormField>

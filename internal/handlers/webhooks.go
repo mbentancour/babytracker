@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -20,9 +22,21 @@ func NewWebhooksHandler(db *sqlx.DB) *WebhooksHandler {
 	return &WebhooksHandler{db: db}
 }
 
+// ownWebhooksOnly returns the API token a request is limited to the webhooks
+// of. A token registers webhooks for itself and sees and changes no others,
+// unless it is an admin token, which like a signed-in session manages all of
+// its owner's (nil).
+func ownWebhooksOnly(r *http.Request) *int {
+	id, scope, ok := middleware.APIToken(r.Context())
+	if !ok || scope == models.TokenAdmin {
+		return nil
+	}
+	return &id
+}
+
 func (h *WebhooksHandler) List(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.GetUserID(r.Context())
-	webhooks, err := models.ListWebhooks(h.db, userID)
+	webhooks, err := models.ListWebhooks(h.db, userID, ownWebhooksOnly(r))
 	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to list webhooks")
 		return
@@ -60,12 +74,13 @@ func (h *WebhooksHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wh := models.Webhook{
-		UserID: userID,
-		Name:   input.Name,
-		URL:    input.URL,
-		Secret: input.Secret,
-		Events: events,
-		Active: active,
+		UserID:     userID,
+		Name:       input.Name,
+		URL:        input.URL,
+		Secret:     input.Secret,
+		Events:     events,
+		Active:     active,
+		APITokenID: ownWebhooksOnly(r),
 	}
 
 	if err := models.CreateWebhook(h.db, &wh); err != nil {
@@ -109,6 +124,14 @@ func (h *WebhooksHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if _, err := models.GetWebhook(h.db, id, userID, ownWebhooksOnly(r)); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			pagination.WriteError(w, http.StatusNotFound, "webhook not found")
+			return
+		}
+		pagination.WriteError(w, http.StatusInternalServerError, "failed to update webhook")
+		return
+	}
 	result, err := models.UpdateWebhook(h.db, id, userID, updates)
 	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to update webhook")
@@ -124,7 +147,7 @@ func (h *WebhooksHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := middleware.GetUserID(r.Context())
-	if err := models.DeleteWebhook(h.db, id, userID); err != nil {
+	if err := models.DeleteWebhook(h.db, id, userID, ownWebhooksOnly(r)); err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to delete webhook")
 		return
 	}
