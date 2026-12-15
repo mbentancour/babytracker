@@ -8,6 +8,9 @@ on:
 
 permissions:
   contents: write
+  # For the build provenance attestation
+  id-token: write
+  attestations: write
 
 jobs:
   build:
@@ -60,6 +63,14 @@ jobs:
           path: |
             babytracker-linux-${{ matrix.arch }}
             babytracker-linux-${{ matrix.arch }}.sha256
+
+      # A signed statement that this workflow built the file from this commit.
+      # To check a download: gh attestation verify <file> --repo mbentancour/babytracker
+      - name: Attest build provenance
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: babytracker-linux-${{ matrix.arch }}
 
       - name: Upload to release
         if: startsWith(github.ref, 'refs/tags/v')
