@@ -4,13 +4,17 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/mbentancour/babytracker/internal/crypto"
 )
 
 type Webhook struct {
-	ID              int        `db:"id" json:"id"`
-	UserID          int        `db:"user_id" json:"user_id"`
-	Name            string     `db:"name" json:"name"`
-	URL             string     `db:"url" json:"url"`
+	ID     int    `db:"id" json:"id"`
+	UserID int    `db:"user_id" json:"user_id"`
+	Name   string `db:"name" json:"name"`
+	URL    string `db:"url" json:"url"`
+	// Secret signs the deliveries. Encrypted at rest; the functions here
+	// take and return it in the clear. One that this server cannot decrypt
+	// comes back still wrapped (crypto.IsEncrypted).
 	Secret          string     `db:"secret" json:"-"`
 	Events          string     `db:"events" json:"events"`
 	Active          bool       `db:"active" json:"active"`
@@ -49,15 +53,24 @@ func ListWebhooks(db *sqlx.DB, userID int, onlyToken *int) ([]Webhook, error) {
 	if webhooks == nil {
 		webhooks = []Webhook{}
 	}
+	decryptWebhookSecrets(webhooks)
 	return webhooks, nil
 }
 
+func decryptWebhookSecrets(webhooks []Webhook) {
+	for i := range webhooks {
+		webhooks[i].Secret = crypto.DecryptSecret(webhooks[i].Secret)
+	}
+}
+
 func CreateWebhook(db *sqlx.DB, w *Webhook) error {
-	return db.QueryRowx(
+	err := db.QueryRowx(
 		`INSERT INTO webhooks (user_id, name, url, secret, events, active, api_token_id)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
-		w.UserID, w.Name, w.URL, w.Secret, w.Events, w.Active, w.APITokenID,
+		w.UserID, w.Name, w.URL, crypto.EncryptSecret(w.Secret), w.Events, w.Active, w.APITokenID,
 	).StructScan(w)
+	w.Secret = crypto.DecryptSecret(w.Secret)
+	return err
 }
 
 // GetWebhook returns one of a user's webhooks, or sql.ErrNoRows.
@@ -71,15 +84,20 @@ func GetWebhook(db *sqlx.DB, id int, userID int, onlyToken *int) (*Webhook, erro
 	if err != nil {
 		return nil, err
 	}
+	w.Secret = crypto.DecryptSecret(w.Secret)
 	return &w, nil
 }
 
 func UpdateWebhook(db *sqlx.DB, id int, userID int, updates map[string]any) (*Webhook, error) {
 	// Add user_id check to the WHERE clause for safety
 	updates["user_id"] = userID
+	if secret, ok := updates["secret"].(string); ok {
+		updates["secret"] = crypto.EncryptSecret(secret)
+	}
 	query, args := buildUpdateQueryWithExtraCondition("webhooks", id, updates, "user_id")
 	var w Webhook
 	err := db.QueryRowx(query, args...).StructScan(&w)
+	w.Secret = crypto.DecryptSecret(w.Secret)
 	return &w, err
 }
 
@@ -112,6 +130,7 @@ func GetActiveWebhooksForEvent(db *sqlx.DB, event string) ([]Webhook, error) {
 	if webhooks == nil {
 		webhooks = []Webhook{}
 	}
+	decryptWebhookSecrets(webhooks)
 	return webhooks, nil
 }
 

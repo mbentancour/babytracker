@@ -4,8 +4,13 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/mbentancour/babytracker/internal/crypto"
+	"github.com/mbentancour/babytracker/internal/models"
 )
 
 // signBody is the function subscribers have to replicate, so it's worth
@@ -46,5 +51,32 @@ func TestEventMatches(t *testing.T) {
 		if got != c.want {
 			t.Errorf("eventMatches(%q, %q) = %v, want %v", c.sub, c.event, got, c.want)
 		}
+	}
+}
+
+// A webhook restored from another installation's backup carries a secret
+// encrypted under that installation's key. What is stored is not the secret,
+// and a delivery signed with it would look forged to the receiver: nothing is
+// sent.
+func TestDeliverySkipsASecretThatCannotBeDecrypted(t *testing.T) {
+	if err := crypto.InitSecrets("the key of the installation the backup came from"); err != nil {
+		t.Fatal(err)
+	}
+	stored := crypto.EncryptSecret("super-secret-0123456789abcdef")
+	if err := crypto.InitSecrets("the key of this installation"); err != nil {
+		t.Fatal(err)
+	}
+
+	requests := 0
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+	}))
+	defer receiver.Close()
+
+	d := &Dispatcher{client: receiver.Client()}
+	d.deliver(models.Webhook{ID: 1, URL: receiver.URL, Events: "*", Secret: crypto.DecryptSecret(stored)},
+		[]byte(`{"event":"feeding.created"}`), "feeding.created")
+	if requests != 0 {
+		t.Fatalf("%d deliveries signed with a secret that could not be decrypted", requests)
 	}
 }

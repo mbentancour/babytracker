@@ -26,6 +26,7 @@ import (
 	"github.com/mbentancour/babytracker/internal/database"
 	"github.com/mbentancour/babytracker/internal/firstrun"
 	"github.com/mbentancour/babytracker/internal/handlers"
+	"github.com/mbentancour/babytracker/internal/models"
 	"github.com/mbentancour/babytracker/internal/router"
 	"github.com/mbentancour/babytracker/internal/webhooks"
 )
@@ -114,6 +115,13 @@ func main() {
 			os.Exit(1)
 		}
 		firstrun.Sync(db, cfg.DataDir)
+
+		// Secrets that were stored before they were encrypted on the way in.
+		if n, err := models.EncryptStoredSecrets(db); err != nil {
+			slog.Error("failed to encrypt stored secrets", "error", err)
+		} else if n > 0 {
+			slog.Info("encrypted stored secrets", "rows", n)
+		}
 
 		// Ensure data directories exist
 		for _, dir := range []string{cfg.PhotosDir(), cfg.BackupsDir()} {

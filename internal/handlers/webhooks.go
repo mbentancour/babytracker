@@ -118,7 +118,7 @@ func (h *WebhooksHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	// Enforce minimum secret length if secret is being updated
 	if secret, ok := updates["secret"]; ok {
-		if s, isStr := secret.(string); isStr && len(s) < 16 {
+		if s, isStr := secret.(string); !isStr || len(s) < 16 {
 			pagination.WriteError(w, http.StatusBadRequest, "secret must be at least 16 characters")
 			return
 		}
