@@ -1,5 +1,5 @@
 import { getDisplayLocale } from "../utils/formatters";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { Fragment, useState, useEffect, useCallback, useRef } from "react";
 import { api } from "../api";
 import { FormField, FormInput, FormSelect, FormButton, trapTab } from "./Modal";
 import { Icons } from "./Icons";
@@ -1942,9 +1942,27 @@ function StorageSection() {
   );
 }
 
+// Why the server cannot update itself, by the code it gives for the reason
+// (selfUpdateBlocker in internal/handlers/system.go). The reason itself comes
+// as an English sentence, which is shown for a code that is not listed here.
+const UPDATE_BLOCKERS = {
+  no_systemd: "settings.updateReasonNoSystemd",
+  binary_not_found: "settings.updateReasonNoBinary",
+  binary_dir_not_writable: "settings.updateReasonNotWritable",
+};
+
+// A translated sentence with markup in it: each {{name}} in `text` becomes the
+// node `nodes[name]`, so a translation puts them where its grammar wants them.
+function withNodes(text, nodes) {
+  return text.split(/(\{\{\w+\}\})/).map((part, i) => {
+    const name = part.startsWith("{{") ? part.slice(2, -2) : "";
+    return Object.prototype.hasOwnProperty.call(nodes, name) ? <Fragment key={i}>{nodes[name]}</Fragment> : part;
+  });
+}
+
 function UpdatesSection() {
   const { t } = useI18n();
-  const [version, setVersion] = useState(null);   // { current, self_update, self_update_reason }
+  const [version, setVersion] = useState(null);   // { current, self_update, self_update_reason, self_update_code }
   const [check, setCheck] = useState(null);       // { latest, update_available, body, url, ... }
   const [checking, setChecking] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -1961,10 +1979,10 @@ function UpdatesSection() {
       const res = await api.checkUpdate();
       setCheck(res);
       if (!res.update_available) {
-        setMessage({ type: "success", text: `You're on the latest version (${res.current || "dev"}).` });
+        setMessage({ type: "success", text: t("settings.updateLatest", { version: res.current || "dev" }) });
       }
     } catch (err) {
-      setMessage({ type: "error", text: err.message || "Check failed" });
+      setMessage({ type: "error", text: t("settings.updateCheckFailed"), detail: err.message });
     }
     setChecking(false);
   };
@@ -1974,27 +1992,38 @@ function UpdatesSection() {
     setApplying(true);
     setMessage(null);
     try {
-      const res = await api.applyUpdate(check?.latest);
-      setMessage({ type: "success", text: res.message || "Update applied. Reloading in 5 seconds..." });
+      await api.applyUpdate(check?.latest);
+      // The server answers with a sentence of its own, in English, that says
+      // the same and asks for a refresh; the page does that itself below.
+      setMessage({ type: "success", text: t("settings.updateApplied") });
       setTimeout(() => window.location.reload(), 5000);
     } catch (err) {
-      setMessage({ type: "error", text: err.message || "Update failed" });
+      setMessage({ type: "error", text: t("settings.updateFailed"), detail: err.message });
       setApplying(false);
     }
   };
 
+  // What stops it here, in the user's words where the page knows the reason.
+  const code = version?.self_update_code;
+  const reason = Object.prototype.hasOwnProperty.call(UPDATE_BLOCKERS, code)
+    ? t(UPDATE_BLOCKERS[code])
+    : version?.self_update_reason || t("settings.updateReasonUnknown");
+
   return (
     <div className="settings-card" style={{ marginBottom: 16 }}>
-      <h4 className="settings-card-title">Updates</h4>
+      <h4 className="settings-card-title">{t("settings.updates")}</h4>
       <div style={{ fontSize: 13, marginBottom: 8 }}>
-        <span style={{ color: "var(--text-muted)" }}>Current version: </span>
+        <span style={{ color: "var(--text-muted)" }}>{t("settings.updateCurrent")} </span>
         <span style={{ fontFamily: "monospace" }}>{version?.current || "—"}</span>
       </div>
 
       {version && !version.self_update && (
         <p className="settings-hint" style={{ marginTop: 0 }}>
-          Self-update isn't available here ({version.self_update_reason || "unsupported platform"}).
-          Use your platform's upgrade path: <code>docker compose pull && up -d</code>, <code>helm upgrade</code>, or re-flash the Pi image.
+          {t("settings.updateUnavailable", { reason })}{" "}
+          {withNodes(t("settings.updateUnavailableHow"), {
+            docker: <code>docker compose pull && up -d</code>,
+            helm: <code>helm upgrade</code>,
+          })}
         </p>
       )}
 
@@ -2003,32 +2032,37 @@ function UpdatesSection() {
           {check?.update_available && (
             <div style={{ padding: 12, background: "var(--card-bg)", border: "1px solid #f39c12", borderRadius: 8, marginBottom: 8 }}>
               <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
-                {check.latest} available
+                {t("settings.updateAvailable", { version: check.latest })}
               </div>
               {check.url && (
                 <a href={check.url} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: "#6C5CE7" }}>
-                  Release notes ↗
+                  {t("settings.updateReleaseNotes")} ↗
                 </a>
               )}
             </div>
           )}
 
-          <div style={{ display: "flex", gap: 8 }}>
+          {/* Two buttons sit side by side where there is room and one under
+              the other on a phone, where a label longer than the English one
+              would otherwise take three lines or push the row out of the card. */}
+          <div className={check?.update_available ? "settings-card-grid" : undefined} style={{ gap: 8 }}>
             <FormButton color="#636e72" disabled={checking || applying} onClick={doCheck}>
-              {checking ? "Checking..." : "Check for updates"}
+              {checking ? t("settings.updateChecking") : t("settings.updateCheck")}
             </FormButton>
             {check?.update_available && (
               <FormButton color="#6C5CE7" disabled={applying} onClick={doApply}>
-                {applying ? "Applying..." : `Update to ${check.latest}`}
+                {applying ? t("settings.updateApplying") : t("settings.updateTo", { version: check.latest })}
               </FormButton>
             )}
           </div>
         </>
       )}
 
+      {/* The server's reason can hold an address, which has nowhere to break. */}
       {message && (
-        <p className="settings-hint" style={{ color: message.type === "success" ? "#00b894" : "#e74c3c", marginTop: 8 }}>
+        <p className="settings-hint" style={{ color: message.type === "success" ? "#00b894" : "#e74c3c", marginTop: 8, overflowWrap: "anywhere" }}>
           {message.text}
+          {message.detail && <><br />{message.detail}</>}
         </p>
       )}
     </div>

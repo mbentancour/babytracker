@@ -550,7 +550,27 @@ export default {
   "settings.shutdown": "Éteindre",
   "settings.restartConfirm": "Redémarrer l'appareil ? BabyTracker sera indisponible pendant environ une minute.",
   "settings.shutdownConfirm": "Éteindre l'appareil ? Vous devrez y accéder physiquement pour le rallumer.",
+
+  // Updates
+  "settings.updates": "Mises à jour",
+  "settings.updateCurrent": "Version actuelle :",
+  "settings.updateUnavailable": "BabyTracker ne peut pas se mettre à jour lui-même ici ({{reason}}).",
+  "settings.updateUnavailableHow": "Utilisez la méthode de mise à jour de votre plateforme : {{docker}}, {{helm}}, ou réinstallez l'image du Pi.",
+  "settings.updateReasonNoSystemd": "systemd n'est pas disponible",
+  "settings.updateReasonNoBinary": "exécutable introuvable",
+  "settings.updateReasonNotWritable": "cet utilisateur ne peut pas écrire dans le dossier de l'exécutable",
+  "settings.updateReasonUnknown": "plateforme non prise en charge",
+  "settings.updateCheck": "Rechercher des mises à jour",
+  "settings.updateChecking": "Recherche...",
+  "settings.updateLatest": "Vous avez la dernière version ({{version}}).",
+  "settings.updateCheckFailed": "Échec de la recherche de mises à jour",
+  "settings.updateAvailable": "{{version}} disponible",
+  "settings.updateReleaseNotes": "Notes de version",
+  "settings.updateTo": "Mettre à jour vers {{version}}",
+  "settings.updateApplying": "Installation...",
   "settings.updateConfirm": "Installer la mise à jour ? BabyTracker va redémarrer et la page sera brièvement indisponible.",
+  "settings.updateApplied": "Mise à jour installée. Rechargement dans 5 secondes...",
+  "settings.updateFailed": "Échec de la mise à jour",
 
   // API Tokens
   "settings.apiTokens": "Jetons d'API",

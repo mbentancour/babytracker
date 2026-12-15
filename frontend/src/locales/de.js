@@ -550,7 +550,27 @@ export default {
   "settings.shutdown": "Herunterfahren",
   "settings.restartConfirm": "Gerät neu starten? BabyTracker ist etwa eine Minute lang nicht erreichbar.",
   "settings.shutdownConfirm": "Gerät herunterfahren? Zum Wiedereinschalten brauchst du physischen Zugriff.",
+
+  // Updates
+  "settings.updates": "Updates",
+  "settings.updateCurrent": "Aktuelle Version:",
+  "settings.updateUnavailable": "BabyTracker kann sich hier nicht selbst aktualisieren ({{reason}}).",
+  "settings.updateUnavailableHow": "Aktualisiere stattdessen über deine Plattform: {{docker}}, {{helm}} oder spiele das Pi-Image neu auf.",
+  "settings.updateReasonNoSystemd": "systemd ist nicht verfügbar",
+  "settings.updateReasonNoBinary": "die Programmdatei wurde nicht gefunden",
+  "settings.updateReasonNotWritable": "dieser Benutzer darf nicht in das Verzeichnis der Programmdatei schreiben",
+  "settings.updateReasonUnknown": "Plattform wird nicht unterstützt",
+  "settings.updateCheck": "Nach Updates suchen",
+  "settings.updateChecking": "Wird gesucht...",
+  "settings.updateLatest": "Du hast die neueste Version ({{version}}).",
+  "settings.updateCheckFailed": "Suche nach Updates fehlgeschlagen",
+  "settings.updateAvailable": "{{version}} verfügbar",
+  "settings.updateReleaseNotes": "Versionshinweise",
+  "settings.updateTo": "Auf {{version}} aktualisieren",
+  "settings.updateApplying": "Wird installiert...",
   "settings.updateConfirm": "Update installieren? BabyTracker startet neu und die Seite ist kurz nicht erreichbar.",
+  "settings.updateApplied": "Update installiert. Die Seite wird in 5 Sekunden neu geladen...",
+  "settings.updateFailed": "Update fehlgeschlagen",
 
   // API Tokens
   "settings.apiTokens": "API-Token",

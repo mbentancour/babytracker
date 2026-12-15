@@ -552,7 +552,27 @@ export default {
   "settings.shutdown": "Shut Down",
   "settings.restartConfirm": "Restart the device? BabyTracker will be unavailable for about a minute.",
   "settings.shutdownConfirm": "Shut down the device? You will need physical access to turn it back on.",
+
+  // Updates
+  "settings.updates": "Updates",
+  "settings.updateCurrent": "Current version:",
+  "settings.updateUnavailable": "Self-update isn't available here ({{reason}}).",
+  "settings.updateUnavailableHow": "Use your platform's upgrade path: {{docker}}, {{helm}}, or re-flash the Pi image.",
+  "settings.updateReasonNoSystemd": "systemd not available",
+  "settings.updateReasonNoBinary": "can't locate binary",
+  "settings.updateReasonNotWritable": "binary directory not writable by this user",
+  "settings.updateReasonUnknown": "unsupported platform",
+  "settings.updateCheck": "Check for updates",
+  "settings.updateChecking": "Checking...",
+  "settings.updateLatest": "You're on the latest version ({{version}}).",
+  "settings.updateCheckFailed": "Check failed",
+  "settings.updateAvailable": "{{version}} available",
+  "settings.updateReleaseNotes": "Release notes",
+  "settings.updateTo": "Update to {{version}}",
+  "settings.updateApplying": "Applying...",
   "settings.updateConfirm": "Apply the update? BabyTracker will restart and the page will briefly be unavailable.",
+  "settings.updateApplied": "Update applied. Reloading in 5 seconds...",
+  "settings.updateFailed": "Update failed",
 
   // API Tokens
   "settings.apiTokens": "API Tokens",

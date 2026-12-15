@@ -181,11 +181,17 @@ const githubRepo = "mbentancour/babytracker"
 // is supported in this deployment (Pi/LXC/manual with write access to the
 // binary path + systemd restart). Docker/HA/Helm users should use their
 // platform's upgrade path instead.
+//
+// Where it is not supported, self_update_reason says why in English and
+// self_update_code names the same reason, for Settings to say it in the
+// user's language.
 func (h *SystemHandler) VersionInfo(w http.ResponseWriter, r *http.Request) {
+	code, reason := selfUpdateBlocker()
 	resp := map[string]any{
-		"current":           version.Version,
-		"self_update":       selfUpdateSupported(),
-		"self_update_reason": selfUpdateReason(),
+		"current":            version.Version,
+		"self_update":        code == "",
+		"self_update_reason": reason,
+		"self_update_code":   code,
 	}
 	pagination.WriteJSON(w, http.StatusOK, resp)
 }
@@ -392,34 +398,40 @@ func (h *SystemHandler) UpdateApply(w http.ResponseWriter, r *http.Request) {
 	}()
 }
 
-// selfUpdateSupported returns true when the current process can replace its
-// own binary and ask systemd to restart it.
-func selfUpdateSupported() bool {
-	return selfUpdateReason() == ""
-}
-
 // selfUpdateReason returns a human-readable reason why self-update is NOT
 // supported, or "" if it is.
 func selfUpdateReason() string {
+	_, reason := selfUpdateBlocker()
+	return reason
+}
+
+// selfUpdateBlocker says what keeps the current process from replacing its
+// own binary and asking systemd to restart it: the reason as an English
+// sentence, and a short code for it. Both are "" when nothing does.
+//
+// Settings translates the reason by its code (UPDATE_BLOCKERS in
+// frontend/src/components/SettingsModal.jsx), so a new reason needs a code
+// here and a translation there. Until it has one, the sentence is shown.
+func selfUpdateBlocker() (code, reason string) {
 	// Need systemctl present (Pi/LXC/VM, not Docker/HA/k8s)
 	if _, err := exec.LookPath("systemctl"); err != nil {
-		return "systemd not available — use your platform's upgrade path"
+		return "no_systemd", "systemd not available — use your platform's upgrade path"
 	}
 	// Need write access to the binary path
 	exe, err := os.Executable()
 	if err != nil {
-		return "can't locate binary"
+		return "binary_not_found", "can't locate binary"
 	}
 	exe, _ = filepath.EvalSymlinks(exe)
 	dir := filepath.Dir(exe)
 	testFile := filepath.Join(dir, ".babytracker.write-test")
 	f, err := os.Create(testFile)
 	if err != nil {
-		return "binary directory not writable by this user"
+		return "binary_dir_not_writable", "binary directory not writable by this user"
 	}
 	f.Close()
 	os.Remove(testFile)
-	return ""
+	return "", ""
 }
 
 // downloadFile streams url into dest with an overall deadline and a hard
