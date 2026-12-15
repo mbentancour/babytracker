@@ -31,6 +31,23 @@ function jsonFetch(body, { status = 200 } = {}) {
   }));
 }
 
+// Stands in for a server that does slow work before it answers: it responds
+// after `delayMs`, unless the caller has given up by then.
+function slowFetch(delayMs, body) {
+  return vi.fn((_url, options = {}) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => resolve({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) }),
+        delayMs,
+      );
+      options.signal?.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(abortError());
+      });
+    }),
+  );
+}
+
 describe("api request timeouts", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -94,6 +111,57 @@ describe("api request timeouts", () => {
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
     await upload;
     expect(settled).toBe(true);
+  });
+
+  // An update is answered only once the server has downloaded the new version,
+  // 20 MB and more. On a slow link that runs past the 15s request budget, and
+  // giving up there told the user the update had failed while the server went
+  // on to finish it and restart.
+  it("waits for a slow update instead of calling it failed", async () => {
+    vi.stubGlobal("fetch", slowFetch(22000, { message: "Update applied." }));
+
+    const update = api.applyUpdate("v9.9.9");
+    await vi.advanceTimersByTimeAsync(22000);
+
+    await expect(update).resolves.toEqual({ message: "Update applied." });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not hold an update to the short request timeout", async () => {
+    vi.stubGlobal("fetch", hangingFetch());
+
+    let settled = false;
+    const update = api.applyUpdate("v9.9.9").catch(() => { settled = true; });
+
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(settled).toBe(false);
+
+    // Like an upload it still has a ceiling, for a socket that died.
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    await update;
+    expect(settled).toBe(true);
+  });
+
+  it("still holds the check for a newer version to the request timeout", async () => {
+    vi.stubGlobal("fetch", hangingFetch());
+
+    const assertion = expect(api.checkUpdate()).rejects.toThrow(/timed out after 15000ms/i);
+
+    await vi.advanceTimersByTimeAsync(15000);
+    await assertion;
+  });
+
+  it("keeps an update's time limit out of what it hands to fetch", async () => {
+    const fetchMock = jsonFetch({ message: "Update applied." });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.applyUpdate("v9.9.9");
+
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/system\/update\/apply$/);
+    expect(options.method).toBe("POST");
+    expect(JSON.parse(options.body)).toEqual({ tag: "v9.9.9" });
+    expect(options).not.toHaveProperty("timeoutMs");
   });
 
   it("surfaces a non-abort failure unchanged", async () => {
