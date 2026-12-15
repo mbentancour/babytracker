@@ -187,6 +187,8 @@ echo "[lxc] Creating tarball..."
 mkdir -p "${OUTPUT_DIR}"
 TARBALL="${OUTPUT_DIR}/babytracker-lxc-${ARCH}.tar.zst"
 tar -C "${ROOTFS}" -cf "${TARBALL}" --zstd .
+# Published with the template: install.sh checks its download against it
+(cd "${OUTPUT_DIR}" && sha256sum "$(basename "${TARBALL}")" > "$(basename "${TARBALL}").sha256")
 
 echo "=== LXC template built: ${TARBALL} ==="
 echo ""

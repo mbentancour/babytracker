@@ -1,7 +1,7 @@
 #!/bin/bash
-# One-liner install script for BabyTracker on Proxmox LXC.
-# Run on your Proxmox host:
-#   bash <(curl -fsSL https://raw.githubusercontent.com/<owner>/babytracker/main/deploy/proxmox/lxc/install.sh)
+# Install script for BabyTracker on Proxmox LXC.
+# Download it to your Proxmox host and run it there:
+#   bash install.sh
 #
 # Environment variables (all optional):
 #   BT_VMID       Container ID (default: next available)
@@ -48,6 +48,33 @@ if ! wget -q --show-progress -O "${TEMPLATE_DIR}/${TEMPLATE_NAME}" "${URL}"; the
     echo "Alternatively, build the template locally and copy it to:"
     echo "  ${TEMPLATE_DIR}/${TEMPLATE_NAME}"
     rm -f "${TEMPLATE_DIR}/${TEMPLATE_NAME}"
+    exit 1
+fi
+
+# Check the template against the checksum published with the release
+CHECKSUM_FILE="$(mktemp)"
+CHECKSUM_RC=0
+wget -q -O "${CHECKSUM_FILE}" "${URL}.sha256" || CHECKSUM_RC=$?
+if [ "${CHECKSUM_RC}" -eq 0 ]; then
+    EXPECTED=$(awk 'NR==1 {print $1}' "${CHECKSUM_FILE}")
+    ACTUAL=$(sha256sum "${TEMPLATE_DIR}/${TEMPLATE_NAME}" | awk '{print $1}')
+    rm -f "${CHECKSUM_FILE}"
+    if [ "${EXPECTED}" != "${ACTUAL}" ]; then
+        echo "ERROR: The downloaded template does not match the release's checksum."
+        echo "Run the installer again; if it keeps failing, report it at:"
+        echo "  https://github.com/${REPO}/issues"
+        rm -f "${TEMPLATE_DIR}/${TEMPLATE_NAME}"
+        exit 1
+    fi
+    echo "Template checksum verified."
+elif [ "${CHECKSUM_RC}" -eq 8 ]; then
+    # wget's "the server answered with an error": releases from before the
+    # checksum was published have none
+    rm -f "${CHECKSUM_FILE}"
+    echo "WARNING: This release has no checksum for the template; it was not verified."
+else
+    rm -f "${CHECKSUM_FILE}" "${TEMPLATE_DIR}/${TEMPLATE_NAME}"
+    echo "ERROR: Could not download the template's checksum from ${URL}.sha256"
     exit 1
 fi
 

@@ -4,20 +4,21 @@ Two deployment options for running BabyTracker on Proxmox: LXC containers (light
 
 ## LXC Container
 
-### Quick install (one command)
+### Quick install
 
-SSH into your Proxmox host and run:
+SSH into your Proxmox host, download the install script and run it:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/mbentancour/babytracker/main/deploy/proxmox/lxc/install.sh)
+wget https://raw.githubusercontent.com/mbentancour/babytracker/main/deploy/proxmox/lxc/install.sh
+bash install.sh
 ```
 
-This downloads the pre-built template from GitHub Releases, creates a container, starts it, and prints the URL when ready.
+The script runs as root on the Proxmox host, so read it before running it. It downloads the pre-built template from GitHub Releases, checks it against the release's checksum, creates a container, starts it, and prints the URL when ready.
 
 Customize with environment variables:
 
 ```bash
-BT_VMID=200 BT_MEMORY=2048 BT_STORAGE=local-zfs bash <(curl -fsSL ...)
+BT_VMID=200 BT_MEMORY=2048 BT_STORAGE=local-zfs bash install.sh
 ```
 
 | Variable | Default | Description |
