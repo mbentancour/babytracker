@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -244,6 +245,25 @@ func route53EnsureA(domain, ip string, creds map[string]string) error {
 
 // --- DuckDNS ---
 
+var duckdnsBaseURL = "https://www.duckdns.org"
+
+// duckdnsUpdateURL is the update request for a subdomain. DuckDNS takes the
+// token in the query string and nowhere else.
+func duckdnsUpdateURL(subdomain, token, ip string) string {
+	query := urlpkg.Values{"domains": {subdomain}, "token": {token}, "ip": {ip}}
+	return duckdnsBaseURL + "/update?" + query.Encode()
+}
+
+// withoutURL takes the request URL out of an HTTP client's error. This one
+// has the token in it, and the error goes to the log and the settings screen.
+func withoutURL(err error) error {
+	var failed *urlpkg.Error
+	if errors.As(err, &failed) {
+		return failed.Err
+	}
+	return err
+}
+
 func duckdnsEnsureA(domain, ip string, creds map[string]string) error {
 	token := credOrEnv(creds, "DUCKDNS_TOKEN")
 	if token == "" {
@@ -254,13 +274,12 @@ func duckdnsEnsureA(domain, ip string, creds map[string]string) error {
 	subdomain := strings.TrimSuffix(domain, ".duckdns.org")
 	subdomain = strings.TrimSuffix(subdomain, ".duckdns.org.")
 
-	url := fmt.Sprintf("https://www.duckdns.org/update?domains=%s&token=%s&ip=%s", subdomain, token, ip)
 	// Explicit timeout: this runs synchronously inside the renewal loop, so an
 	// unresponsive endpoint on http.DefaultClient (no timeout) would wedge it.
 	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Get(url)
+	resp, err := client.Get(duckdnsUpdateURL(subdomain, token, ip))
 	if err != nil {
-		return err
+		return fmt.Errorf("duckdns update: %w", withoutURL(err))
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
