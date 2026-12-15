@@ -551,6 +551,27 @@ export default {
   "settings.restartConfirm": "Riavviare il dispositivo? BabyTracker sarà irraggiungibile per circa un minuto.",
   "settings.shutdownConfirm": "Spegnere il dispositivo? Servirà l'accesso fisico per riaccenderlo.",
 
+  // Updates
+  "settings.updates": "Aggiornamenti",
+  "settings.updateCurrent": "Versione attuale:",
+  "settings.updateUnavailable": "Qui BabyTracker non può aggiornarsi da solo ({{reason}}).",
+  "settings.updateUnavailableHow": "Usa il metodo di aggiornamento della tua piattaforma: {{docker}}, {{helm}}, oppure reinstalla l'immagine del Pi.",
+  "settings.updateReasonNoSystemd": "systemd non è disponibile",
+  "settings.updateReasonNoBinary": "impossibile trovare l'eseguibile",
+  "settings.updateReasonNotWritable": "questo utente non può scrivere nella cartella dell'eseguibile",
+  "settings.updateReasonUnknown": "piattaforma non supportata",
+  "settings.updateCheck": "Cerca aggiornamenti",
+  "settings.updateChecking": "Ricerca...",
+  "settings.updateLatest": "Hai l'ultima versione ({{version}}).",
+  "settings.updateCheckFailed": "Ricerca di aggiornamenti non riuscita",
+  "settings.updateAvailable": "{{version}} disponibile",
+  "settings.updateReleaseNotes": "Note di rilascio",
+  "settings.updateTo": "Aggiorna a {{version}}",
+  "settings.updateApplying": "Installazione...",
+  "settings.updateConfirm": "Installare l'aggiornamento? BabyTracker si riavvierà e la pagina sarà irraggiungibile per qualche istante.",
+  "settings.updateApplied": "Aggiornamento installato. La pagina verrà ricaricata tra 5 secondi...",
+  "settings.updateFailed": "Aggiornamento non riuscito",
+
   // API Tokens
   "settings.apiTokens": "Token API",
   "settings.apiTokensHint": "Crea token per integrazioni esterne come Home Assistant. I token danno accesso all'API senza password.",

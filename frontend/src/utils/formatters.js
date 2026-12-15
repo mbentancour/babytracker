@@ -137,6 +137,18 @@ export function formatTime(dateStr) {
   });
 }
 
+// The day and the time, as in "Dec 12, 08:30 PM". For a list that holds the
+// latest entries whatever day they are from: with the time alone, a dose given
+// three days ago reads as one of today's.
+export function formatDayTime(dateStr) {
+  return new Date(dateStr).toLocaleString(displayLocale, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export function parseDuration(durationStr) {
   if (!durationStr) return 0;
   const parts = durationStr.split(":").map(Number);

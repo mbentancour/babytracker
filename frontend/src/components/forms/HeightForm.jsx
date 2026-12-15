@@ -57,7 +57,7 @@ export default function HeightForm({ childId, entry, onDone, onClose, onDelete }
   return (
     <Modal title={isEdit ? t("height.edit") : t("height.log")} onClose={onClose}>
       <form onSubmit={handleSubmit}>
-        <FormField label={`Height (${units.length})`}>
+        <FormField label={`${t("growth.height")} (${units.length})`}>
           <FormInput type="number" value={height} onChange={(e) => setHeight(e.target.value)} placeholder="50.0" min="0" max="200" step="0.1" autoFocus required />
         </FormField>
         <FormField label={t("general.date")}>

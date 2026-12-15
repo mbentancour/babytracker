@@ -115,9 +115,10 @@ export function refreshAccessToken() {
 const DEFAULT_TIMEOUT_MS = 15000;
 
 // Uploads, downloads and restores move real payloads over real links, and a
-// bulk photo upload or a backup restore legitimately runs for minutes. They
-// still get a ceiling — a dead socket should eventually fail rather than hang
-// for the life of the tab — just a far more generous one.
+// bulk photo upload or a backup restore legitimately runs for minutes. So does
+// an update, where the payload is the new version and the link is the
+// server's. They still get a ceiling — a dead socket should eventually fail
+// rather than hang for the life of the tab — just a far more generous one.
 const TRANSFER_TIMEOUT_MS = 10 * 60 * 1000;
 
 // withTimeout runs `work` with an abort signal that fires after `timeoutMs`.
@@ -223,7 +224,9 @@ export async function bootstrapSession(attempts = 2) {
   return "transient";
 }
 
-async function request(endpoint, options = {}) {
+// `timeoutMs` is this function's own option and is not handed to fetch: a call
+// whose server does slow work before it answers passes a longer budget.
+async function request(endpoint, { timeoutMs = DEFAULT_TIMEOUT_MS, ...options } = {}) {
   const url = `${API_BASE}/${endpoint}`;
   const headers = { "Content-Type": "application/json" };
 
@@ -241,7 +244,7 @@ async function request(endpoint, options = {}) {
   // refresh and retry below, and the body read at the end. Giving each leg its
   // own window would let them stack into a 45s hang, which is exactly the
   // failure mode this is here to prevent.
-  return withTimeout(DEFAULT_TIMEOUT_MS, url, async (signal) => {
+  return withTimeout(timeoutMs, url, async (signal) => {
     if (!config.signal) config.signal = signal;
 
     let response = await fetch(url, config);
@@ -669,10 +672,16 @@ export const api = {
   // Version + self-update (admin)
   getVersion: () => request("system/version"),
   checkUpdate: () => request("system/update/check"),
+  // The server answers only once it has downloaded and checked the new version
+  // (UpdateApply in internal/handlers/system.go), so this waits as long as a
+  // transfer may. With the request budget the page gave up after 15 seconds on
+  // a slow link and said the update had failed, while the server went on to
+  // finish it and restart.
   applyUpdate: (tag) =>
     request("system/update/apply", {
       method: "POST",
       body: JSON.stringify(tag ? { tag } : {}),
+      timeoutMs: TRANSFER_TIMEOUT_MS,
     }),
 
   // User management (admin)
