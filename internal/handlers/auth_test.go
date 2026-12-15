@@ -22,7 +22,7 @@ import (
 
 func authHandler(t *testing.T, db *sqlx.DB, inIngress bool) *AuthHandler {
 	t.Helper()
-	h := NewAuthHandler(db, &config.Config{JWTSecret: "test-secret-for-auth-tests"})
+	h := NewAuthHandler(db, &config.Config{JWTSecret: "test-secret-for-auth-tests", DataDir: t.TempDir()})
 	h.inIngress = inIngress
 	return h
 }

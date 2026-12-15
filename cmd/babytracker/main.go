@@ -24,6 +24,7 @@ import (
 	"github.com/mbentancour/babytracker/internal/config"
 	"github.com/mbentancour/babytracker/internal/crypto"
 	"github.com/mbentancour/babytracker/internal/database"
+	"github.com/mbentancour/babytracker/internal/firstrun"
 	"github.com/mbentancour/babytracker/internal/handlers"
 	"github.com/mbentancour/babytracker/internal/router"
 	"github.com/mbentancour/babytracker/internal/webhooks"
@@ -106,6 +107,7 @@ func main() {
 			slog.Error("failed to run migrations", "error", err)
 			os.Exit(1)
 		}
+		firstrun.Sync(db, cfg.DataDir)
 
 		// Ensure data directories exist
 		for _, dir := range []string{cfg.PhotosDir(), cfg.BackupsDir()} {

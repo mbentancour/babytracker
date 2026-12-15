@@ -29,6 +29,39 @@ func CreateUser(db *sqlx.DB, username, passwordHash string, isAdmin bool) (*User
 	return &user, err
 }
 
+// ErrUsersExist is returned by CreateFirstUser when an account already exists.
+var ErrUsersExist = errors.New("an account already exists")
+
+// CreateFirstUser creates the first account of an instance, which is always
+// an admin. The users table is locked for the check and the insert, so two
+// registrations racing on a fresh instance cannot both become its first admin.
+func CreateFirstUser(db *sqlx.DB, username, passwordHash string) (*User, error) {
+	tx, err := db.Beginx()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return nil, err
+	}
+	var count int
+	if err := tx.Get(&count, `SELECT COUNT(*) FROM users`); err != nil {
+		return nil, err
+	}
+	if count > 0 {
+		return nil, ErrUsersExist
+	}
+	var user User
+	if err := tx.QueryRowx(
+		`INSERT INTO users (username, password_hash, is_admin) VALUES ($1, $2, TRUE) RETURNING *`,
+		username, passwordHash,
+	).StructScan(&user); err != nil {
+		return nil, err
+	}
+	return &user, tx.Commit()
+}
+
 func DeleteUser(db *sqlx.DB, id int) error {
 	// Don't allow deleting the last admin
 	var adminCount int

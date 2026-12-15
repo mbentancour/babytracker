@@ -166,13 +166,13 @@ func encryptWithKey(dst io.Writer, src io.Reader, key, salt []byte) error {
 func DecryptStream(dst io.Writer, src io.Reader, passphrase string) error {
 	header := make([]byte, encHeaderSize)
 	if _, err := io.ReadFull(src, header); err != nil {
-		return fmt.Errorf("read header: %w", err)
+		return encReadError("header", err)
 	}
 	if string(header[:6]) != encMagic {
-		return errors.New("not a BabyTracker encrypted backup")
+		return fmt.Errorf("%w: not a BabyTracker encrypted backup", ErrInvalidArchive)
 	}
 	if header[6] != encVersion {
-		return fmt.Errorf("unsupported encrypted backup version: %d", header[6])
+		return fmt.Errorf("%w: unsupported encrypted backup version: %d", ErrInvalidArchive, header[6])
 	}
 	salt := header[7:]
 	key := deriveKey(passphrase, salt)
@@ -198,27 +198,27 @@ func DecryptStream(dst io.Writer, src io.Reader, passphrase string) error {
 				// chunk. counter==0 means the plaintext was empty (no
 				// chunks ever written), which is accepted silently.
 				if counter > 0 && !sawFinal {
-					return fmt.Errorf("encrypted archive truncated (no final chunk)")
+					return fmt.Errorf("%w: encrypted archive truncated (no final chunk)", ErrInvalidArchive)
 				}
 				return nil
 			}
-			return fmt.Errorf("read nonce: %w", err)
+			return encReadError("nonce", err)
 		}
 		if sawFinal {
 			// Saw a chunk claiming to be final, but there's more data
 			// after it — chunk reordering or splicing.
-			return fmt.Errorf("encrypted archive has data after final chunk")
+			return fmt.Errorf("%w: encrypted archive has data after final chunk", ErrInvalidArchive)
 		}
 		if _, err := io.ReadFull(src, lenBuf); err != nil {
-			return fmt.Errorf("read chunk length: %w", err)
+			return encReadError("chunk length", err)
 		}
 		ctLen := binary.BigEndian.Uint32(lenBuf)
 		if ctLen == 0 || ctLen > encChunkSize+encTagSize+1024 {
-			return fmt.Errorf("invalid chunk length: %d", ctLen)
+			return fmt.Errorf("%w: invalid chunk length: %d", ErrInvalidArchive, ctLen)
 		}
 		ct := make([]byte, ctLen)
 		if _, err := io.ReadFull(src, ct); err != nil {
-			return fmt.Errorf("read ciphertext: %w", err)
+			return encReadError("ciphertext", err)
 		}
 
 		// Try final-flag both ways — the reader doesn't know which chunk is
@@ -243,6 +243,15 @@ func DecryptStream(dst io.Writer, src io.Reader, passphrase string) error {
 		}
 		counter++
 	}
+}
+
+// encReadError reports a failed read of part of an encrypted archive. Running
+// out of input means the file is cut short; anything else is an I/O error.
+func encReadError(part string, err error) error {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return fmt.Errorf("%w: encrypted archive truncated (%s)", ErrInvalidArchive, part)
+	}
+	return fmt.Errorf("read %s: %w", part, err)
 }
 
 // MakeVerifier produces a small AES-GCM(passphrase, known-plaintext) blob that

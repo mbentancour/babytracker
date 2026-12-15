@@ -214,6 +214,7 @@ func oidcHandler(t *testing.T, db *sqlx.DB, idp *fakeIdP, mutate func(*config.OI
 	t.Helper()
 	cfg := &config.Config{
 		JWTSecret: "test-secret-for-oidc-tests",
+		DataDir:   t.TempDir(),
 		OIDC: config.OIDCConfig{
 			IssuerURL:    idp.issuer,
 			ClientID:     testClientID,
