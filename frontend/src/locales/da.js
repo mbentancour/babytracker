@@ -542,6 +542,7 @@ export default {
   "settings.shutdown": "Sluk",
   "settings.restartConfirm": "Genstart enheden? BabyTracker vil være utilgængelig i cirka et minut.",
   "settings.shutdownConfirm": "Sluk enheden? Du skal have fysisk adgang for at tænde den igen.",
+  "settings.updateConfirm": "Installer opdateringen? BabyTracker genstarter, og siden vil kortvarigt være utilgængelig.",
   "settings.apiTokens": "API-tokens",
   "settings.apiTokensHint": "Opret tokens til eksterne integrationer som Home Assistant. Tokens giver API-adgang uden adgangskode.",
   "settings.createToken": "+ Opret Token",

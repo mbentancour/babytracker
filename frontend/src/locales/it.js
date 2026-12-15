@@ -550,6 +550,7 @@ export default {
   "settings.shutdown": "Spegni",
   "settings.restartConfirm": "Riavviare il dispositivo? BabyTracker sarà irraggiungibile per circa un minuto.",
   "settings.shutdownConfirm": "Spegnere il dispositivo? Servirà l'accesso fisico per riaccenderlo.",
+  "settings.updateConfirm": "Installare l'aggiornamento? BabyTracker si riavvierà e la pagina sarà irraggiungibile per qualche istante.",
 
   // API Tokens
   "settings.apiTokens": "Token API",

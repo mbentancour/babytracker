@@ -552,6 +552,7 @@ export default {
   "settings.shutdown": "Shut Down",
   "settings.restartConfirm": "Restart the device? BabyTracker will be unavailable for about a minute.",
   "settings.shutdownConfirm": "Shut down the device? You will need physical access to turn it back on.",
+  "settings.updateConfirm": "Apply the update? BabyTracker will restart and the page will briefly be unavailable.",
 
   // API Tokens
   "settings.apiTokens": "API Tokens",

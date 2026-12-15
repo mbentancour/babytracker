@@ -1943,6 +1943,7 @@ function StorageSection() {
 }
 
 function UpdatesSection() {
+  const { t } = useI18n();
   const [version, setVersion] = useState(null);   // { current, self_update, self_update_reason }
   const [check, setCheck] = useState(null);       // { latest, update_available, body, url, ... }
   const [checking, setChecking] = useState(false);
@@ -1969,7 +1970,7 @@ function UpdatesSection() {
   };
 
   const doApply = async () => {
-    if (!confirm("Apply the update? BabyTracker will restart and the page will briefly be unavailable.")) return;
+    if (!confirm(t("settings.updateConfirm"))) return;
     setApplying(true);
     setMessage(null);
     try {

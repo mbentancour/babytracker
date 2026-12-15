@@ -1,11 +1,16 @@
 import { describe, it, expect, afterEach, beforeAll, afterAll, vi } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
-import { I18nProvider } from "../utils/i18n";
+import { I18nProvider, AVAILABLE_LANGUAGES, translations } from "../utils/i18n";
 import { PreferencesProvider } from "../utils/preferences";
 
-// Every api call answers with an empty object; Settings' sections cope.
+// Every api call answers with an empty object; Settings' sections cope. A test
+// that needs a real answer from one call puts a function under its name here.
+const answers = vi.hoisted(() => ({}));
 vi.mock("../api", () => ({
-  api: new Proxy({}, { get: (_, name) => (name === "then" ? undefined : () => Promise.resolve({})) }),
+  api: new Proxy({}, {
+    get: (_, name) =>
+      name === "then" ? undefined : (...args) => (answers[name] ? answers[name](...args) : Promise.resolve({})),
+  }),
 }));
 
 const { default: SettingsModal, DataImportDialog } = await import("./SettingsModal");
@@ -156,5 +161,64 @@ describe("interface choice", () => {
     const users = screen.queryByRole("button", { name: "Users & Roles" });
     if (users) fireEvent.click(users);
     expect(screen.queryByLabelText("Default interface for everyone")).toBeNull();
+  });
+});
+
+describe("updating BabyTracker from Settings → Server", () => {
+  const ENGLISH = "Apply the update? BabyTracker will restart and the page will briefly be unavailable.";
+
+  afterEach(() => {
+    for (const name of Object.keys(answers)) delete answers[name];
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  // An installation that can update itself, with a newer version out. Opens
+  // Settings in `locale`, finds the update and presses its button; `answer` is
+  // what the person says to the question that follows. The card's buttons are
+  // looked up in English because they are English in every language: only its
+  // question is translated.
+  async function pressUpdate(locale, answer) {
+    localStorage.setItem("babytracker_locale", locale);
+    answers.getVersion = () => Promise.resolve({ current: "v1.0.0", self_update: true });
+    answers.checkUpdate = () => Promise.resolve({ current: "v1.0.0", latest: "v9.9.9", update_available: true });
+    // The server never answers here: a finished update sets a timer that
+    // reloads the page five seconds later, and a test should leave none behind.
+    const applyUpdate = (answers.applyUpdate = vi.fn(() => new Promise(() => {})));
+    const ask = vi.fn(() => answer);
+    vi.stubGlobal("confirm", ask);
+    render(
+      <I18nProvider>
+        <PreferencesProvider>
+          <SettingsModal isAdmin unitSystem="metric" children={[]} onClose={() => {}} />
+        </PreferencesProvider>
+      </I18nProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: translations[locale]["settings.server"] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check for updates" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Update to v9.9.9" }));
+    return { ask, applyUpdate };
+  }
+
+  it.each(AVAILABLE_LANGUAGES.map(({ code }) => [code]))("%s: asks first, in the picked language", async (code) => {
+    const { ask, applyUpdate } = await pressUpdate(code, false);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask).toHaveBeenCalledWith(translations[code]["settings.updateConfirm"]);
+    if (code === "en") expect(ask).toHaveBeenCalledWith(ENGLISH);
+    else expect(ask).not.toHaveBeenCalledWith(ENGLISH);
+    expect(applyUpdate).not.toHaveBeenCalled();
+  });
+
+  it("updates to the version it found on a yes", async () => {
+    const { applyUpdate } = await pressUpdate("fr", true);
+    expect(applyUpdate).toHaveBeenCalledTimes(1);
+    expect(applyUpdate).toHaveBeenCalledWith("v9.9.9");
+    expect(screen.getByRole("button", { name: "Applying..." }).disabled).toBe(true);
+  });
+
+  it("changes nothing on a no", async () => {
+    const { applyUpdate } = await pressUpdate("fr", false);
+    expect(applyUpdate).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Update to v9.9.9" }).disabled).toBe(false);
   });
 });

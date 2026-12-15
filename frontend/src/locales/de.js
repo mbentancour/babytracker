@@ -550,6 +550,7 @@ export default {
   "settings.shutdown": "Herunterfahren",
   "settings.restartConfirm": "Gerät neu starten? BabyTracker ist etwa eine Minute lang nicht erreichbar.",
   "settings.shutdownConfirm": "Gerät herunterfahren? Zum Wiedereinschalten brauchst du physischen Zugriff.",
+  "settings.updateConfirm": "Update installieren? BabyTracker startet neu und die Seite ist kurz nicht erreichbar.",
 
   // API Tokens
   "settings.apiTokens": "API-Token",

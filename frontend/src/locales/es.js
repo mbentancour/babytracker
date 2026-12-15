@@ -213,6 +213,7 @@ export default {
   "settings.shutdown": "Apagar",
   "settings.restartConfirm": "Reiniciar el dispositivo? BabyTracker no estará disponible por aproximadamente un minuto.",
   "settings.shutdownConfirm": "Apagar el dispositivo? Necesitarás acceso físico para volver a encenderlo.",
+  "settings.updateConfirm": "¿Instalar la actualización? BabyTracker se reiniciará y la página no estará disponible por un momento.",
   "settings.apiTokens": "Tokens de API",
   "settings.apiTokensHint": "Crea tokens para integraciones externas como Home Assistant. Los tokens dan acceso a la API sin contraseña.",
   "settings.createToken": "+ Crear Token",

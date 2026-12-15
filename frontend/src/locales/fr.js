@@ -550,6 +550,7 @@ export default {
   "settings.shutdown": "Éteindre",
   "settings.restartConfirm": "Redémarrer l'appareil ? BabyTracker sera indisponible pendant environ une minute.",
   "settings.shutdownConfirm": "Éteindre l'appareil ? Vous devrez y accéder physiquement pour le rallumer.",
+  "settings.updateConfirm": "Installer la mise à jour ? BabyTracker va redémarrer et la page sera brièvement indisponible.",
 
   // API Tokens
   "settings.apiTokens": "Jetons d'API",
