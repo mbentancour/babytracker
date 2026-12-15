@@ -2,6 +2,7 @@ package backup
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -16,6 +17,8 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
+
+	"github.com/mbentancour/babytracker/internal/database"
 )
 
 var restoreTestDBs atomic.Int32
@@ -70,6 +73,8 @@ func restoreTestDB(t *testing.T) (string, *sqlx.DB) {
 		if _, err := admin.Exec(drop); err != nil {
 			t.Logf("drop test database %s: %v", name, err)
 		}
+		// The runtime role, where a test had the server create one.
+		_, _ = admin.Exec(`DROP ROLE IF EXISTS ` + name + `_app`)
 	})
 
 	u, err := url.Parse(base)
@@ -321,4 +326,56 @@ func TestRestoreRejectsBrokenArchiveBeforeTouchingAnything(t *testing.T) {
 		t.Fatalf("error = %v, want ErrInvalidArchive", err)
 	}
 	assertExistingDataIntact(t, db)
+}
+
+// With a superuser in DATABASE_URL the server works as an unprivileged role.
+// A dump replayed as that role cannot use the server-side features that reach
+// the database host either.
+func TestRestoreAsRuntimeRoleCannotReachTheDatabaseHost(t *testing.T) {
+	adminURL, _ := restoreTestDB(t)
+	appURL := database.RuntimeURL(context.Background(), adminURL, "restore-test-secret-0123456789abcdef")
+	if appURL == adminURL {
+		t.Skip("needs TEST_DATABASE_URL to sign in as a superuser")
+	}
+	db, err := sqlx.Connect("pgx", appURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	dataDir := t.TempDir()
+
+	statements := map[string]string{
+		"program":    `COPY (SELECT 1) TO PROGRAM 'true';`,
+		"write file": `COPY (SELECT 1) TO '/tmp/babytracker-restore-test';`,
+		"read file":  `CREATE TABLE public.leak AS SELECT pg_read_file('/etc/hostname');`,
+		"new role":   `CREATE ROLE babytracker_restore_test_escalation SUPERUSER;`,
+	}
+	for name, stmt := range statements {
+		t.Run(name, func(t *testing.T) {
+			seedExistingData(t, db)
+			dump := "CREATE TABLE public.users (id integer, username text);\n" +
+				"INSERT INTO public.users VALUES (7, 'planted');\n" + stmt + "\n"
+			archive := makeArchive(t, archiveEntry{name: "database.sql", body: dump})
+			err := restoreFromReader(bytes.NewReader(archive), appURL, dataDir, false)
+			if err == nil {
+				t.Fatal("the restore succeeded")
+			}
+			// Refused for lack of privilege, not for some unrelated reason.
+			if msg := err.Error(); !strings.Contains(msg, "permission denied") && !strings.Contains(msg, "must be superuser") {
+				t.Errorf("unexpected failure: %v", err)
+			}
+			assertExistingDataIntact(t, db)
+		})
+	}
+
+	// An ordinary backup still restores.
+	seedExistingData(t, db)
+	archive := makeArchive(t, archiveEntry{name: "database.sql", body: validDump})
+	if err := restoreFromReader(bytes.NewReader(archive), appURL, dataDir, false); err != nil {
+		t.Fatalf("restore as the runtime role: %v", err)
+	}
+	var username string
+	if err := db.Get(&username, `SELECT username FROM users WHERE id = 1`); err != nil || username != "restored-admin" {
+		t.Errorf("users after restore: %q, %v", username, err)
+	}
 }

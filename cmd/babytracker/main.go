@@ -89,6 +89,12 @@ func main() {
 			os.Exit(1)
 		}
 
+		// A superuser in DATABASE_URL is only used to set up an unprivileged
+		// role; migrations, queries, backups and restores run as that role.
+		if !cfg.KeepDatabaseSuperuser {
+			cfg.DatabaseURL = database.RuntimeURL(context.Background(), cfg.DatabaseURL, cfg.JWTSecret)
+		}
+
 		var err error
 		db, err = database.Connect(cfg.DatabaseURL)
 		if err != nil {

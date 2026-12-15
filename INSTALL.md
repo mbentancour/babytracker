@@ -223,6 +223,7 @@ All configuration is done through environment variables.
 | `PORT` | `443` | HTTPS listen port |
 | `DATA_DIR` | `/var/lib/babytracker` | Directory for photos, backups, the JWT secret and the first-run marker (`.initialized`). Registration and the first-boot restore are only open until that marker exists; delete it to run first-time setup again on an empty database. |
 | `DATABASE_URL` | `postgres://babytracker:babytracker@localhost:5432/babytracker?sslmode=disable` | PostgreSQL connection string |
+| `DATABASE_KEEP_SUPERUSER` | `false` | When `DATABASE_URL` signs in as a PostgreSQL superuser (the role the official image creates from `POSTGRES_USER` is one), BabyTracker creates the unprivileged role `<database>_app` at startup, makes it the owner of the `public` schema and its contents, and does all its work as that role. Set to `true` to keep working as the superuser. |
 | `JWT_SECRET` | (auto-generated) | Session signing key. If not set, auto-created and persisted in `DATA_DIR/.jwt_secret` |
 | `UNIT_SYSTEM` | `metric` | `metric` or `imperial` |
 | `DEMO_MODE` | `false` | Skip authentication (for demos) |

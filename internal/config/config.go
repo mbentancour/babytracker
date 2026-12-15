@@ -34,6 +34,10 @@ type Config struct {
 	ACMEManageA     bool   // Create/update A record via DNS provider
 	ACMEIP          string // IP for the A record (empty = auto-detect)
 
+	// KeepDatabaseSuperuser turns off the switch to an unprivileged role
+	// when DatabaseURL signs in as a superuser (DATABASE_KEEP_SUPERUSER).
+	KeepDatabaseSuperuser bool
+
 	// OIDC configures sign-in through an OpenID Connect provider. Off unless
 	// both OIDC_ISSUER_URL and OIDC_CLIENT_ID are set — see OIDCConfig.
 	OIDC OIDCConfig
@@ -190,6 +194,7 @@ func New() *Config {
 		BackupLocalRoots: parseBackupLocalRoots(dataDir, os.Getenv("BACKUP_LOCAL_ROOTS")),
 		OIDC:             oidcFromEnv(),
 	}
+	c.KeepDatabaseSuperuser = os.Getenv("DATABASE_KEEP_SUPERUSER") == "true"
 	c.setupMode.Store(fileExists(filepath.Join(dataDir, ".needs-setup")))
 	return c
 }
