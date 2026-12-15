@@ -370,10 +370,7 @@ func ResolveForAuto(db *sqlx.DB, defaultBackupsDir string, allowedRoots []string
 			slog.Warn("destination config decode failed", "id", d.ID, "error", err)
 			continue
 		}
-		storedPass := ""
-		if cfg.Encryption != nil && cfg.Encryption.Passphrase != nil {
-			storedPass = *cfg.Encryption.Passphrase
-		}
+		storedPass := cfg.Encryption.SavedPassphrase()
 		if cfg.Encryption != nil && storedPass == "" {
 			// Encrypted destination without a stored passphrase — skip for
 			// scheduled runs.
@@ -405,8 +402,8 @@ func resolveOne(d *models.BackupDestination, defaultBackupsDir string, allowedRo
 	if cfg.Encryption != nil {
 		if providedPassphrase != "" {
 			passphrase = providedPassphrase
-		} else if cfg.Encryption.Passphrase != nil && *cfg.Encryption.Passphrase != "" {
-			passphrase = *cfg.Encryption.Passphrase
+		} else if saved := cfg.Encryption.SavedPassphrase(); saved != "" {
+			passphrase = saved
 		} else {
 			return DestinationHandle{}, fmt.Errorf("encrypted destination requires a passphrase")
 		}
@@ -674,10 +671,7 @@ func (s *Scheduler) runOne(destID int) {
 		slog.Error("scheduled backup: config decode failed", "id", destID, "error", err)
 		return
 	}
-	storedPass := ""
-	if cfg.Encryption != nil && cfg.Encryption.Passphrase != nil {
-		storedPass = *cfg.Encryption.Passphrase
-	}
+	storedPass := cfg.Encryption.SavedPassphrase()
 	if cfg.Encryption != nil && storedPass == "" {
 		slog.Info("scheduled backup: skipping encrypted destination without stored passphrase", "name", d.Name)
 		return

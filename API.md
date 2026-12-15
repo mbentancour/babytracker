@@ -719,7 +719,7 @@ PATCH  /api/webhooks/{id}/     Update
 DELETE /api/webhooks/{id}/     Delete
 ```
 
-`events` is `*` (all) or a comma-separated list of exact event names (see below). `secret` must be ≥16 chars — it's the HMAC-SHA256 key used to sign every delivery.
+`events` is `*` (all) or a comma-separated list of exact event names (see below). `secret` must be ≥16 chars — it's the HMAC-SHA256 key used to sign every delivery. It is stored encrypted like backup destination credentials; a webhook restored from a backup of an installation with a different JWT secret gets no deliveries until its secret is set again.
 
 A webhook registered with an API token that has no `admin` permission belongs to that token (`api_token_id`): the token lists and changes only its own webhooks, and they are deleted with the token and get no events once it has expired.
 
@@ -983,7 +983,7 @@ A destination row:
 
 Passwords, stored passphrases, S3 access/secret keys, and raw pinned-certificate PEMs are never returned in `GET` responses — only the boolean `password_set` / `passphrase_saved` / `s3_access_key_id_set` / `s3_secret_access_key_set` flags and the certificate metadata needed to display the pinned cert (fingerprint, subject, expiry).
 
-Secret fields are **encrypted at rest** in the database using a key derived from the server's JWT secret (see `internal/crypto/secrets.go`). A leaked DB dump alone is not enough to recover these credentials — the `.jwt_secret` file on the host is also required.
+Passwords, saved passphrases and S3 keys are **encrypted at rest** in the database using a key derived from the server's JWT secret (see `internal/crypto/secrets.go`). A leaked DB dump alone is not enough to recover them — the `.jwt_secret` file on the host is also required. Restored onto an installation with a different JWT secret they cannot be read; a saved passphrase then reports `passphrase_saved: false` until it is saved again.
 
 `POST` / `PATCH` request body shape:
 

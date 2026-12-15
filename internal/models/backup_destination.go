@@ -87,7 +87,17 @@ type BackupDestinationConfig struct {
 type EncryptionConfig struct {
 	SaltB64     string  `json:"salt_b64"`
 	VerifierB64 string  `json:"verifier_b64"`
-	Passphrase  *string `json:"passphrase,omitempty"`
+	Passphrase  *string `json:"passphrase,omitempty"` // encrypted at rest
+}
+
+// SavedPassphrase is the passphrase kept with the destination, or "" when
+// there is none to use: none was saved, or the one that was cannot be
+// decrypted by this server (see crypto.IsEncrypted).
+func (e *EncryptionConfig) SavedPassphrase() string {
+	if e == nil || e.Passphrase == nil || crypto.IsEncrypted(*e.Passphrase) {
+		return ""
+	}
+	return *e.Passphrase
 }
 
 func (d *BackupDestination) Config() (BackupDestinationConfig, error) {
@@ -118,6 +128,7 @@ func decryptSecretFields(c *BackupDestinationConfig) {
 	c.Password = crypto.DecryptSecret(c.Password)
 	c.S3AccessKeyID = crypto.DecryptSecret(c.S3AccessKeyID)
 	c.S3SecretAccessKey = crypto.DecryptSecret(c.S3SecretAccessKey)
+	c.Encryption = c.Encryption.withPassphrase(crypto.DecryptSecret)
 }
 
 // encryptSecretFields wraps every secret value in the enc:v1: envelope.
@@ -126,6 +137,19 @@ func encryptSecretFields(c *BackupDestinationConfig) {
 	c.Password = crypto.EncryptSecret(c.Password)
 	c.S3AccessKeyID = crypto.EncryptSecret(c.S3AccessKeyID)
 	c.S3SecretAccessKey = crypto.EncryptSecret(c.S3SecretAccessKey)
+	c.Encryption = c.Encryption.withPassphrase(crypto.EncryptSecret)
+}
+
+// withPassphrase returns the config with its saved passphrase run through
+// f. A copy, because the caller's config points at the same struct.
+func (e *EncryptionConfig) withPassphrase(f func(string) string) *EncryptionConfig {
+	if e == nil || e.Passphrase == nil {
+		return e
+	}
+	out := *e
+	passphrase := f(*e.Passphrase)
+	out.Passphrase = &passphrase
+	return &out
 }
 
 // PublicConfig returns a config safe to expose via the API — passwords and
@@ -173,7 +197,7 @@ func (d *BackupDestination) PublicConfig() (map[string]any, error) {
 	if c.Encryption != nil {
 		pub["encryption"] = map[string]any{
 			"enabled":          true,
-			"passphrase_saved": c.Encryption.Passphrase != nil && *c.Encryption.Passphrase != "",
+			"passphrase_saved": c.Encryption.SavedPassphrase() != "",
 		}
 	} else {
 		pub["encryption"] = map[string]any{"enabled": false}

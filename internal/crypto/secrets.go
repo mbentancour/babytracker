@@ -128,6 +128,14 @@ func DecryptSecret(s string) string {
 	return string(pt)
 }
 
+// IsEncrypted reports whether s is an enc:v1: envelope. For a value that
+// DecryptSecret returned, that means it could not be opened: it was written
+// under another key, such as that of the installation a restored backup
+// came from.
+func IsEncrypted(s string) bool {
+	return strings.HasPrefix(s, secretPrefix)
+}
+
 // EncryptMap returns a copy of m with every value wrapped. Used for the TLS
 // config credentials map where all values are secrets.
 func EncryptMap(m map[string]string) map[string]string {

@@ -139,6 +139,10 @@ func (h *BackupHandler) finishRestore(w http.ResponseWriter) bool {
 		pagination.WriteError(w, http.StatusInternalServerError, "restored, but failed to end the existing sessions; restart the server")
 		return false
 	}
+	// A backup from before secrets were encrypted holds them as typed.
+	if _, err := models.EncryptStoredSecrets(h.db); err != nil {
+		slog.Error("post-restore encryption of stored secrets failed; it is retried at the next start", "error", err)
+	}
 	return true
 }
 

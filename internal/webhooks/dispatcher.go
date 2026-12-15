@@ -27,6 +27,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 
+	"github.com/mbentancour/babytracker/internal/crypto"
 	"github.com/mbentancour/babytracker/internal/models"
 )
 
@@ -128,6 +129,14 @@ func (d *Dispatcher) deliver(w models.Webhook, body []byte, eventName string) {
 	// Events LIKE '%event%' in the DB query can produce false positives
 	// (e.g. "feeding.created" matches "fed"). Filter precisely here.
 	if !eventMatches(w.Events, eventName) {
+		return
+	}
+
+	// A secret this server cannot decrypt arrived with a backup of another
+	// installation. Signing with what is stored would mean nothing to the
+	// receiver, so nothing is sent until the secret is set again.
+	if crypto.IsEncrypted(w.Secret) {
+		slog.Warn("webhook skipped: its secret cannot be decrypted here and has to be set again", "webhook_id", w.ID, "url", w.URL)
 		return
 	}
 
