@@ -8,13 +8,11 @@ package backup
 
 import (
 	"archive/tar"
-	"bufio"
 	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -36,6 +34,11 @@ import (
 // argv of pg_dump / psql. /proc/<pid>/cmdline is world-readable on Linux,
 // while /proc/<pid>/environ is restricted to the process's own UID —
 // passing credentials via env keeps them out of view of other local users.
+//
+// The result is the complete environment for the child process: PATH, HOME
+// and any libpq settings (PG*) of the server process, plus the values from
+// the URL. Nothing else the server holds in its environment (signing keys,
+// provider credentials) is handed to the PostgreSQL tools.
 func pgEnv(databaseURL string) ([]string, error) {
 	u, err := url.Parse(databaseURL)
 	if err != nil {
@@ -44,21 +47,45 @@ func pgEnv(databaseURL string) ([]string, error) {
 	if u.Scheme != "postgres" && u.Scheme != "postgresql" {
 		return nil, fmt.Errorf("unsupported DATABASE_URL scheme: %s", u.Scheme)
 	}
-	host, port, err := net.SplitHostPort(u.Host)
-	if err != nil {
-		host, port = u.Host, "5432"
+
+	// Messages are matched on, so keep them untranslated.
+	env := []string{"LC_ALL=C"}
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "PATH=") || strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "PG") {
+			env = append(env, kv)
+		}
 	}
-	env := append(os.Environ(),
-		"PGHOST="+host,
-		"PGPORT="+port,
+
+	q := u.Query()
+	if host := u.Hostname(); host != "" {
+		port := u.Port()
+		if port == "" {
+			port = "5432"
+		}
+		env = append(env, "PGHOST="+host, "PGPORT="+port)
+	} else if host := q.Get("host"); host != "" {
+		// Unix-socket form: postgres://user@/db?host=/run/postgresql
+		env = append(env, "PGHOST="+host)
+		if port := q.Get("port"); port != "" {
+			env = append(env, "PGPORT="+port)
+		}
+	}
+	env = append(env,
 		"PGUSER="+u.User.Username(),
 		"PGDATABASE="+strings.TrimPrefix(u.Path, "/"),
 	)
 	if pw, ok := u.User.Password(); ok {
 		env = append(env, "PGPASSWORD="+pw)
 	}
-	if sm := u.Query().Get("sslmode"); sm != "" {
-		env = append(env, "PGSSLMODE="+sm)
+	for param, name := range map[string]string{
+		"sslmode":     "PGSSLMODE",
+		"sslrootcert": "PGSSLROOTCERT",
+		"sslcert":     "PGSSLCERT",
+		"sslkey":      "PGSSLKEY",
+	} {
+		if v := q.Get(param); v != "" {
+			env = append(env, name+"="+v)
+		}
 	}
 	return env, nil
 }
@@ -417,7 +444,7 @@ func Restore(ctx context.Context, dest *models.BackupDestination, filename, pass
 	var archiveReader io.Reader = src
 	if strings.HasSuffix(filename, ".enc") {
 		if passphrase == "" {
-			return fmt.Errorf("this backup is encrypted; passphrase required")
+			return ErrPassphraseRequired
 		}
 		// Decrypt to a temp file first so tar can seek / stream reliably.
 		tmp, err := os.CreateTemp("", "babytracker-restore-*.tar.gz")
@@ -464,132 +491,15 @@ func RestoreEncryptedFromReader(r io.Reader, passphrase, databaseURL, dataDir st
 		tmp.Close()
 		return err
 	}
-	tmp.Close()
+	if err := tmp.Close(); err != nil {
+		return err
+	}
 	f, err := os.Open(tmpPath)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	return restoreFromReader(f, databaseURL, dataDir, wipePhotos)
-}
-
-func restoreFromReader(r io.Reader, databaseURL, dataDir string, wipePhotos bool) error {
-	gz, err := gzip.NewReader(r)
-	if err != nil {
-		return fmt.Errorf("read gzip: %w", err)
-	}
-	defer gz.Close()
-
-	tr := tar.NewReader(gz)
-	photosDir := filepath.Join(dataDir, "photos")
-	os.MkdirAll(photosDir, 0750)
-
-	// Optional wipe of existing photos so post-backup additions don't linger as
-	// orphans. NOT done when the photos directory is shared with other apps
-	// (e.g. Home Assistant's media folder configured via MEDIA_PATH) — those
-	// callers leave wipePhotos=false. Skip dotfiles (e.g. .thumbnails) which
-	// are regenerated lazily.
-	if wipePhotos {
-		if entries, err := os.ReadDir(photosDir); err == nil {
-			for _, e := range entries {
-				if strings.HasPrefix(e.Name(), ".") {
-					continue
-				}
-				os.Remove(filepath.Join(photosDir, e.Name()))
-			}
-		}
-	}
-
-	// Always invalidate the thumbnail cache — cached thumbs keyed by basename
-	// would otherwise be served for restored photos whose content differs from
-	// what was on disk pre-restore. Safe to wipe unconditionally: the `.thumbs`
-	// tree is pure cache, regenerated on next request, and lives inside the
-	// BabyTracker-owned subdirectory even when PhotosDir is shared media.
-	os.RemoveAll(filepath.Join(photosDir, ".thumbs"))
-
-	for {
-		header, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("tar entry: %w", err)
-		}
-
-		if header.Name == "database.sql" {
-			env, err := pgEnv(databaseURL)
-			if err != nil {
-				return err
-			}
-			// Wipe the public schema first so the restore is deterministic.
-			// pg_dump --clean emits per-table DROPs, but those can fail (FK
-			// dependencies, race with active connections) and psql by default
-			// continues past errors, leaving a half-merged DB. Dropping and
-			// recreating the schema in one shot guarantees a clean slate.
-			reset := exec.Command("psql", "-v", "ON_ERROR_STOP=1",
-				"-c", "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;")
-			reset.Env = env
-			resetStderr := new(strings.Builder)
-			reset.Stderr = resetStderr
-			if err := reset.Run(); err != nil {
-				stderr := resetStderr.String()
-				if stderr != "" {
-					return fmt.Errorf("schema reset: %w (stderr: %s)", err, stderr)
-				}
-				return fmt.Errorf("schema reset: %w", err)
-			}
-			// Run the dump in a single transaction with ON_ERROR_STOP so any
-			// failure rolls back instead of leaving a partial restore. The
-			// dump is filtered first to drop SET commands for parameters that
-			// don't exist on the running server (e.g. when pg_dump and the
-			// server are on different major versions).
-			cmd := exec.Command("psql", "-v", "ON_ERROR_STOP=1", "--single-transaction")
-			cmd.Env = env
-			filtered := filterIncompatibleSQL(tr)
-			cmd.Stdin = filtered
-			cmdStderr := new(strings.Builder)
-			cmd.Stderr = cmdStderr
-			runErr := cmd.Run()
-			// Always close: on a mid-stream psql abort this unblocks the
-			// feeder goroutine that would otherwise leak (see the func doc).
-			filtered.Close()
-			if runErr != nil {
-				stderr := cmdStderr.String()
-				if stderr != "" {
-					return fmt.Errorf("database restore: %w (stderr: %s)", runErr, stderr)
-				}
-				return fmt.Errorf("database restore: %w", runErr)
-			}
-			slog.Info("database restored from backup")
-		} else if strings.HasPrefix(header.Name, "photos/") {
-			// Reject symlinks, hardlinks, and other non-regular files.
-			if header.Typeflag != tar.TypeReg {
-				continue
-			}
-			if header.Size > 20<<20 {
-				continue
-			}
-			photoName := strings.TrimPrefix(header.Name, "photos/")
-			if photoName == "" || strings.Contains(photoName, "..") || strings.Contains(photoName, "/") {
-				continue
-			}
-			photoName = filepath.Clean(photoName)
-			destPath := filepath.Join(photosDir, photoName)
-			absPhotos, _ := filepath.Abs(photosDir)
-			absDest, _ := filepath.Abs(destPath)
-			if !strings.HasPrefix(absDest, absPhotos) {
-				continue
-			}
-			dest, err := os.Create(destPath)
-			if err != nil {
-				slog.Warn("failed to restore photo", "file", photoName, "error", err)
-				continue
-			}
-			io.Copy(dest, tr)
-			dest.Close()
-		}
-	}
-	return nil
 }
 
 func addFileToTar(tw *tar.Writer, filePath, nameInArchive string) error {
@@ -791,58 +701,4 @@ func ValidateSchedule(expr string) error {
 	}
 	_, err := cron.ParseStandard(expr)
 	return err
-}
-
-// incompatibleSetPrefixes lists `SET <param> = ...;` statements that newer
-// pg_dump versions emit but older PostgreSQL servers reject. Lines beginning
-// with any of these (after trimming whitespace) are dropped before the dump
-// is fed to psql, so a version-skew between the dump producer and the server
-// doesn't break restore. Match is case-insensitive on the parameter name.
-var incompatibleSetPrefixes = []string{
-	"SET transaction_timeout",                  // PG 17+
-	"SET idle_in_transaction_session_timeout", // PG 9.6+ but absent in some forks
-}
-
-// filterIncompatibleSQL wraps an SQL stream and drops lines that set
-// parameters the server doesn't recognise. The match is line-prefix only —
-// good enough for pg_dump output (which puts each SET on its own line) and
-// safe for COPY data (rows never start with "SET ").
-//
-// The caller MUST Close the returned reader. If the consumer (psql) aborts
-// mid-stream — ON_ERROR_STOP on a bad dump — exec stops draining the pipe but
-// never closes it, so without a Close the feeder goroutine blocks forever on
-// pw.Write, leaking the goroutine and the underlying archive fd. Close unblocks
-// it with ErrClosedPipe.
-func filterIncompatibleSQL(r io.Reader) io.ReadCloser {
-	pr, pw := io.Pipe()
-	go func() {
-		defer pw.Close()
-		scanner := bufio.NewScanner(r)
-		// Allow long lines: pg_dump can emit huge single-line statements.
-		scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
-		for scanner.Scan() {
-			line := scanner.Bytes()
-			trimmed := strings.TrimLeft(string(line), " \t")
-			skip := false
-			for _, p := range incompatibleSetPrefixes {
-				if strings.HasPrefix(strings.ToUpper(trimmed), strings.ToUpper(p)) {
-					skip = true
-					break
-				}
-			}
-			if skip {
-				continue
-			}
-			if _, err := pw.Write(line); err != nil {
-				return
-			}
-			if _, err := pw.Write([]byte("\n")); err != nil {
-				return
-			}
-		}
-		if err := scanner.Err(); err != nil {
-			pw.CloseWithError(err)
-		}
-	}()
-	return pr
 }

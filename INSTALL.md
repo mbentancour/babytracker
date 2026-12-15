@@ -221,7 +221,7 @@ All configuration is done through environment variables.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | `443` | HTTPS listen port |
-| `DATA_DIR` | `/var/lib/babytracker` | Directory for photos, backups, and JWT secret |
+| `DATA_DIR` | `/var/lib/babytracker` | Directory for photos, backups, the JWT secret and the first-run marker (`.initialized`). Registration and the first-boot restore are only open until that marker exists; delete it to run first-time setup again on an empty database. |
 | `DATABASE_URL` | `postgres://babytracker:babytracker@localhost:5432/babytracker?sslmode=disable` | PostgreSQL connection string |
 | `JWT_SECRET` | (auto-generated) | Session signing key. If not set, auto-created and persisted in `DATA_DIR/.jwt_secret` |
 | `UNIT_SYSTEM` | `metric` | `metric` or `imperial` |
@@ -283,7 +283,9 @@ Backups are configured per-destination from **Settings > Data > Backup destinati
 - A fresh install ships with a default **Local** destination at `{DATA_DIR}/backups/` running daily at 03:00, keeping the last 7.
 - Add additional destinations for redundancy: another local path (USB, NFS mount), or a WebDAV server (Nextcloud, ownCloud, Synology, Infomaniak kDrive, etc.).
 - Backups include a full database dump and all photos, packaged as a `.tar.gz` (or `.tar.gz.enc` when encrypted).
-- The dump uses `pg_dump --clean --if-exists --no-owner --no-privileges`, so restores reliably overwrite the existing schema. Restores wipe and recreate the `public` schema before applying the dump (run inside `psql --single-transaction` with `ON_ERROR_STOP=1`), guaranteeing a clean target state.
+- The dump uses `pg_dump --clean --if-exists --no-owner --no-privileges`. A restore checks the whole archive first, then drops, recreates and refills the `public` schema in one transaction (`psql --single-transaction` with `ON_ERROR_STOP=1`), so a restore that fails leaves the database as it was. Photos are written once the database is in place.
+- The dump is replayed in psql's restricted mode, which keeps a backup file from running commands on the server. This needs `psql` 17.6, 16.10, 15.14, 14.19, 13.22 or later; an older client refuses the restore.
+- A restore replaces every account and signs out all sessions. Only restore backups you trust.
 - Restore options: from any configured destination, by uploading a file in the UI, or — on a brand-new install — from the first-boot screen (no admin account needed beforehand; sign in with the credentials from the backup).
 - WebDAV note for Nextcloud: use `https://your-nextcloud/remote.php/dav/files/USERNAME/` and a Nextcloud **app password**, not your login password (Settings → Personal → Security → Devices & sessions). 2FA-enabled accounts will not authenticate with the login password at all.
 - `pg_dump` and `psql` major versions should match the running PostgreSQL server. Mismatches (e.g. PG 17 client tools against a PG 16 server) can emit `SET` statements the server doesn't know — the restorer transparently filters known-incompatible ones, but matching versions avoids the issue entirely.

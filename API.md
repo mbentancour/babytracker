@@ -880,7 +880,14 @@ Optional fields (both modes):
 - `passphrase=<string>` — required for encrypted backups.
 - `wipe_photos=true` — also delete photo files in `DATA_DIR/photos` that aren't in the backup. Default is `false` (safe for shared `MEDIA_PATH` setups, e.g. Home Assistant media).
 
-Restore wipes and recreates the `public` schema before applying the dump (single transaction, `ON_ERROR_STOP=1`).
+The archive is checked as a whole before anything changes. The `public` schema is then dropped, recreated and refilled from the dump in a single transaction (psql restricted mode, `ON_ERROR_STOP=1`), the photos are written, and every session is signed out.
+
+| Status | Meaning |
+|--------|---------|
+| `400` | Not a backup archive, or a wrong or missing passphrase |
+| `409` | Another restore is running |
+| `507` | Not enough free disk space for the photos |
+| `500` | The restore failed; details are in the server log |
 
 ### First-boot restore (no auth)
 
@@ -892,7 +899,7 @@ backup=<file>
 [passphrase=<string>]
 ```
 
-Available only when no user accounts exist (returns 403 once any user is created). Used by the first-boot screen so a backup can be restored before signing in. Rate-limited to 3 requests/minute.
+Available only until the instance has its first account (403 from then on, even if the accounts are removed later). Used by the first-boot screen so a backup can be restored before signing in. Existing photo files are never deleted here. Rate-limited to 3 requests/minute.
 
 ### Backup destinations (admin only)
 

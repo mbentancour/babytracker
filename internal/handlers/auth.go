@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/mbentancour/babytracker/internal/config"
 	"github.com/mbentancour/babytracker/internal/crypto"
+	"github.com/mbentancour/babytracker/internal/firstrun"
 	"github.com/mbentancour/babytracker/internal/middleware"
 	"github.com/mbentancour/babytracker/internal/models"
 	"github.com/mbentancour/babytracker/internal/pagination"
@@ -108,13 +111,13 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Only allow registration if no users exist
-	count, err := models.CountUsers(h.db)
+	// Only allow registration while the instance waits for its first account
+	pending, err := firstrun.Pending(h.db, h.cfg.DataDir)
 	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "database error")
 		return
 	}
-	if count > 0 {
+	if !pending {
 		pagination.WriteError(w, http.StatusForbidden, "registration is disabled after initial setup")
 		return
 	}
@@ -140,11 +143,17 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := models.CreateUser(h.db, req.Username, hash, true) // First user is always admin
-	if err != nil {
-		pagination.WriteError(w, http.StatusConflict, "username already exists")
+	user, err := models.CreateFirstUser(h.db, req.Username, hash) // First user is always admin
+	if errors.Is(err, models.ErrUsersExist) {
+		pagination.WriteError(w, http.StatusForbidden, "registration is disabled after initial setup")
 		return
 	}
+	if err != nil {
+		slog.Error("failed to create the first account", "error", err)
+		pagination.WriteError(w, http.StatusInternalServerError, "failed to create account")
+		return
+	}
+	firstrun.MarkDone(h.cfg.DataDir)
 
 	h.issueTokens(w, r, user)
 }
@@ -255,13 +264,13 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandler) Status(w http.ResponseWriter, r *http.Request) {
-	count, err := models.CountUsers(h.db)
+	pending, err := firstrun.Pending(h.db, h.cfg.DataDir)
 	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "database error")
 		return
 	}
 	pagination.WriteJSON(w, http.StatusOK, map[string]any{
-		"setup_required": count == 0,
+		"setup_required": pending,
 	})
 }
 
