@@ -98,6 +98,7 @@ func (h *APITokensHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	audit(r, "api token created", "token_id", token.ID, "name", token.Name, "permissions", token.Permissions)
 	// Return the raw token only on creation — it can't be retrieved later
 	pagination.WriteJSON(w, http.StatusCreated, createTokenResponse{
 		APIToken: token,
@@ -112,9 +113,13 @@ func (h *APITokensHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := middleware.GetUserID(r.Context())
-	if err := models.DeleteAPIToken(h.db, id, userID); err != nil {
+	token, err := models.DeleteAPIToken(h.db, id, userID)
+	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to delete token")
 		return
+	}
+	if token != nil {
+		audit(r, "api token deleted", "token_id", token.ID, "name", token.Name)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

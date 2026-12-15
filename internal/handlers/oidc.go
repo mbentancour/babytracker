@@ -375,6 +375,7 @@ func (h *OIDCHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, flow.RedirectURL, oidcErrFailed)
 		return
 	}
+	audit(r, "signed in", "user_id", user.ID, "username", user.Username, "via", "oidc")
 	http.Redirect(w, r, appPath(flow.RedirectURL), http.StatusFound)
 }
 

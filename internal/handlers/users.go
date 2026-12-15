@@ -105,6 +105,7 @@ func (h *UsersHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	audit(r, "account created", "user_id", user.ID, "username", user.Username, "admin", user.IsAdmin)
 	pagination.WriteJSON(w, http.StatusCreated, user)
 }
 
@@ -127,9 +128,13 @@ func (h *UsersHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := models.DeleteUser(h.db, id); err != nil {
+	user, err := models.DeleteUser(h.db, id)
+	if err != nil {
 		pagination.WriteError(w, http.StatusBadRequest, "cannot delete this user")
 		return
+	}
+	if user != nil {
+		audit(r, "account deleted", "user_id", user.ID, "username", user.Username)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -195,6 +200,7 @@ func (h *UsersHandler) ChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to update password")
 		return
 	}
+	audit(r, "password changed", "user_id", user.ID, "username", user.Username)
 	h.passwordChanged(w, r, user, "password changed")
 }
 
@@ -257,6 +263,7 @@ func (h *UsersHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to reset password")
 		return
 	}
+	audit(r, "password reset", "user_id", user.ID, "username", user.Username)
 	if id == middleware.GetUserID(r.Context()) {
 		h.passwordChanged(w, r, user, "password reset")
 		return
@@ -376,6 +383,7 @@ func (h *UsersHandler) GrantAccess(w http.ResponseWriter, r *http.Request) {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to grant access")
 		return
 	}
+	audit(r, "child access granted", "user_id", userID, "child_id", req.ChildID, "role_id", req.RoleID)
 
 	access, _ := models.GetUserChildAccess(h.db, userID)
 	pagination.WriteJSON(w, http.StatusOK, access)
@@ -399,9 +407,13 @@ func (h *UsersHandler) RevokeAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := models.RevokeChildAccess(h.db, userID, childID); err != nil {
+	revoked, err := models.RevokeChildAccess(h.db, userID, childID)
+	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to revoke access")
 		return
+	}
+	if revoked {
+		audit(r, "child access revoked", "user_id", userID, "child_id", childID)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -462,6 +474,7 @@ func (h *UsersHandler) CreateRole(w http.ResponseWriter, r *http.Request) {
 	if len(req.Permissions) > 0 {
 		models.SetRolePermissions(h.db, role.ID, req.Permissions)
 	}
+	audit(r, "role created", "role_id", role.ID, "name", role.Name, "permissions", req.Permissions)
 
 	perms, _ := models.GetRolePermissions(h.db, role.ID)
 	pagination.WriteJSON(w, http.StatusCreated, models.RoleWithPermissions{
@@ -530,6 +543,7 @@ func (h *UsersHandler) UpdateRolePermissions(w http.ResponseWriter, r *http.Requ
 			pagination.WriteError(w, http.StatusInternalServerError, "failed to update permissions")
 			return
 		}
+		audit(r, "role permissions changed", "role_id", roleID, "name", role.Name, "permissions", changes)
 	}
 
 	perms, _ := models.GetRolePermissions(h.db, roleID)
@@ -551,9 +565,13 @@ func (h *UsersHandler) DeleteRole(w http.ResponseWriter, r *http.Request) {
 		pagination.WriteError(w, http.StatusBadRequest, "invalid id")
 		return
 	}
-	if err := models.DeleteRole(h.db, id); err != nil {
+	role, err := models.DeleteRole(h.db, id)
+	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to delete role")
 		return
+	}
+	if role != nil {
+		audit(r, "role deleted", "role_id", role.ID, "name", role.Name)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

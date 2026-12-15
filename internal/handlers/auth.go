@@ -163,6 +163,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 	firstrun.MarkDone(h.cfg.DataDir)
 
+	audit(r, "first account created", "user_id", user.ID, "username", user.Username)
 	h.issueTokens(w, r, user)
 }
 
@@ -218,6 +219,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	forgive()
+	audit(r, "signed in", "user_id", user.ID, "username", user.Username)
 	h.issueTokens(w, r, user)
 }
 

@@ -73,9 +73,11 @@ func ListAPITokens(db *sqlx.DB, userID int) ([]APIToken, error) {
 	return tokens, nil
 }
 
-func DeleteAPIToken(db *sqlx.DB, id int, userID int) error {
-	_, err := db.Exec(`DELETE FROM api_tokens WHERE id = $1 AND user_id = $2`, id, userID)
-	return err
+// DeleteAPIToken removes one of a user's tokens and returns it, or nil when
+// the user has no token with that id.
+func DeleteAPIToken(db *sqlx.DB, id int, userID int) (*APIToken, error) {
+	var token APIToken
+	return removed(&token, db.Get(&token, `DELETE FROM api_tokens WHERE id = $1 AND user_id = $2 RETURNING *`, id, userID))
 }
 
 func UpdateAPITokenLastUsed(db *sqlx.DB, id int) error {
