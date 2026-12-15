@@ -169,6 +169,76 @@ describe("api request timeouts", () => {
 
     await expect(api.getChildren()).rejects.toThrow("Failed to fetch");
   });
+
+  // Creating a backup and the Baby Buddy import are answered only once the
+  // server has finished the whole job: the database and every photo packed and
+  // uploaded, or everything fetched from Baby Buddy and saved. Giving up after
+  // the 15s request budget called the job failed and offered its button again
+  // while the server carried on, so a second press started a second backup, or
+  // imported every child a second time.
+  describe.each([
+    {
+      name: "creating a backup",
+      call: () => api.createBackup([1], { 1: "pass" }),
+      path: /\/backups\/$/,
+      sent: { destination_ids: [1], passphrases: { 1: "pass" } },
+      answer: { results: [{ destination_id: 1, destination: "Local", filename: "backup.tar.gz" }] },
+    },
+    {
+      name: "the Baby Buddy import",
+      call: () => api.importFromBabyBuddy("http://192.168.1.100:8000", "key"),
+      path: /\/import\/babybuddy$/,
+      sent: { url: "http://192.168.1.100:8000", token: "key" },
+      answer: { status: "completed", stats: { children: 1, feedings: 2920 } },
+    },
+  ])("$name", ({ call, path, sent, answer }) => {
+    it("waits for a slow answer instead of calling it failed", async () => {
+      vi.stubGlobal("fetch", slowFetch(22000, answer));
+
+      const assertion = expect(call()).resolves.toEqual(answer);
+      await vi.advanceTimersByTimeAsync(22000);
+
+      await assertion;
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("is not held to the short request timeout", async () => {
+      vi.stubGlobal("fetch", hangingFetch());
+
+      let settled = false;
+      const pending = call().catch(() => { settled = true; });
+
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(settled).toBe(false);
+
+      // Like an upload it still has a ceiling, for a socket that died.
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+      await pending;
+      expect(settled).toBe(true);
+    });
+
+    it("sends what it sent before, without the time limit", async () => {
+      const fetchMock = jsonFetch(answer);
+      vi.stubGlobal("fetch", fetchMock);
+
+      await call();
+
+      const [url, options] = fetchMock.mock.calls[0];
+      expect(url).toMatch(path);
+      expect(options.method).toBe("POST");
+      expect(JSON.parse(options.body)).toEqual(sent);
+      expect(options).not.toHaveProperty("timeoutMs");
+    });
+  });
+
+  it("still holds listing the backups to the request timeout", async () => {
+    vi.stubGlobal("fetch", hangingFetch());
+
+    const assertion = expect(api.getBackups()).rejects.toThrow(/timed out after 15000ms/i);
+
+    await vi.advanceTimersByTimeAsync(15000);
+    await assertion;
+  });
 });
 
 // Session handling under Home Assistant ingress.

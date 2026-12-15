@@ -566,9 +566,18 @@ export const api = {
   tagPhoto: (filename, childIds) =>
     request("gallery/tag", { method: "POST", body: JSON.stringify({ filename, child_ids: childIds }) }),
 
-  // Baby Buddy import (admin)
+  // Baby Buddy import (admin). The server answers only once it has fetched
+  // everything from Baby Buddy, a hundred entries a request, and saved it
+  // (Import in internal/handlers/bbimport.go), so this waits as long as a
+  // transfer may. With the request budget the screen gave up after 15 seconds
+  // and offered "Start Import" again while the server carried on, and a second
+  // press imported every child a second time.
   importFromBabyBuddy: (url, token) =>
-    request("import/babybuddy", { method: "POST", body: JSON.stringify({ url, token }) }),
+    request("import/babybuddy", {
+      method: "POST",
+      body: JSON.stringify({ url, token }),
+      timeoutMs: TRANSFER_TIMEOUT_MS,
+    }),
 
   // Nara Baby CSV import (admin). preview parses the export without saving
   // anything; import creates the child and imports into it.
@@ -582,10 +591,16 @@ export const api = {
 
   // Backups (admin)
   getBackups: () => request("backups/"),
+  // The server answers only once the archive, the database and every photo, is
+  // built and uploaded to each destination chosen (Create in
+  // internal/handlers/backup.go), so this waits as long as a transfer may.
+  // With the request budget the page said "Backup failed" after 15 seconds
+  // while the server went on to finish the backup.
   createBackup: (destinationIds, passphrases) =>
     request("backups/", {
       method: "POST",
       body: JSON.stringify({ destination_ids: destinationIds || [], passphrases: passphrases || {} }),
+      timeoutMs: TRANSFER_TIMEOUT_MS,
     }),
   downloadBackup: async (name, destinationId) => {
     const params = new URLSearchParams({ name });
