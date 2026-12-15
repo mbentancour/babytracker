@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -29,7 +30,7 @@ func authHandler(t *testing.T, db *sqlx.DB, inIngress bool) *AuthHandler {
 
 func mkUserWithPassword(t *testing.T, db *sqlx.DB, username, password string) int {
 	t.Helper()
-	hash, err := crypto.HashPassword(password)
+	hash, err := crypto.HashPassword(context.Background(), password)
 	if err != nil {
 		t.Fatalf("hash password: %v", err)
 	}

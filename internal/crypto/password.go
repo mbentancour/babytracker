@@ -1,11 +1,14 @@
 package crypto
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -17,6 +20,51 @@ const (
 	argonKeyLen  = 32
 	saltLen      = 16
 )
+
+// Every hash holds argonMemory for as long as it runs, and anyone can ask for
+// one by trying to sign in. So only a few run at a time and the rest wait
+// their turn, though not for ever and not in unlimited numbers: past that the
+// answer is ErrBusy.
+const (
+	argonConcurrent = 2
+	argonMaxQueue   = 64
+)
+
+var (
+	argonMaxWait = 10 * time.Second
+	argonRunning = make(chan struct{}, argonConcurrent)
+	argonQueue   = make(chan struct{}, argonConcurrent+argonMaxQueue)
+)
+
+// ErrBusy means too many password hashes are being computed already. Nothing
+// is wrong with the password or the account; the attempt is worth repeating a
+// little later.
+var ErrBusy = errors.New("too many password checks in progress")
+
+// argonKey is argon2.IDKey, one of argonConcurrent at a time. It gives up
+// with ErrBusy when the queue is full or the wait gets too long, and with the
+// context's error when the caller is no longer there to hear the answer.
+func argonKey(ctx context.Context, password, salt []byte, passes, memory uint32, threads uint8, keyLen uint32) ([]byte, error) {
+	select {
+	case argonQueue <- struct{}{}:
+		defer func() { <-argonQueue }()
+	default:
+		return nil, ErrBusy
+	}
+
+	wait := time.NewTimer(argonMaxWait)
+	defer wait.Stop()
+	select {
+	case argonRunning <- struct{}{}:
+		defer func() { <-argonRunning }()
+	case <-wait.C:
+		return nil, ErrBusy
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+
+	return argon2.IDKey(password, salt, passes, memory, threads, keyLen), nil
+}
 
 // ValidatePassword enforces the password policy applied to account creation,
 // admin-assigned credentials, and password changes. Rules:
@@ -54,13 +102,16 @@ func ValidatePassword(password string) error {
 	return nil
 }
 
-func HashPassword(password string) (string, error) {
+func HashPassword(ctx context.Context, password string) (string, error) {
 	salt := make([]byte, saltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
 
-	hash := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	hash, err := argonKey(ctx, []byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	if err != nil {
+		return "", err
+	}
 
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version,
@@ -72,27 +123,32 @@ func HashPassword(password string) (string, error) {
 	), nil
 }
 
-// FakeVerify burns the same argon2id work as a real password check. Login
-// calls it when the username doesn't exist so that response timing doesn't
-// reveal which usernames are registered.
-func FakeVerify(password string) {
+// FakeVerify burns the same argon2id work as a real password check, and
+// fails the same way when there is too much of it going on. Login calls it
+// when the username doesn't exist so that neither the response nor its timing
+// reveals which usernames are registered.
+func FakeVerify(ctx context.Context, password string) error {
 	salt := []byte("babytracker-fake")[:saltLen]
-	argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	_, err := argonKey(ctx, []byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	return err
 }
 
-func VerifyPassword(password, encodedHash string) (bool, error) {
+// VerifyPassword reports whether password is the one encodedHash was made
+// from. The error is ErrBusy or the context's when the check could not be
+// made, and something else when the hash is not one HashPassword wrote.
+func VerifyPassword(ctx context.Context, password, encodedHash string) (bool, error) {
 	parts := strings.Split(encodedHash, "$")
 	if len(parts) != 6 {
 		return false, fmt.Errorf("invalid hash format")
 	}
 
 	var version int
-	var memory, time uint32
+	var memory, passes uint32
 	var threads uint8
 	if _, err := fmt.Sscanf(parts[2], "v=%d", &version); err != nil {
 		return false, err
 	}
-	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &time, &threads); err != nil {
+	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &passes, &threads); err != nil {
 		return false, err
 	}
 
@@ -106,7 +162,18 @@ func VerifyPassword(password, encodedHash string) (bool, error) {
 		return false, err
 	}
 
-	computedHash := argon2.IDKey([]byte(password), salt, time, memory, threads, uint32(len(expectedHash)))
+	// The cost of the check comes out of the stored hash. Hashes written here
+	// all carry the parameters above; anything far from them is not worth the
+	// memory, or the panic argon2 answers impossible ones with.
+	if memory < 8*uint32(threads) || memory > 4*argonMemory || passes < 1 || passes > 4*argonTime ||
+		threads < 1 || threads > 4*argonThreads || len(salt) < 8 || len(expectedHash) < 16 || len(expectedHash) > 64 {
+		return false, fmt.Errorf("unsupported hash parameters")
+	}
+
+	computedHash, err := argonKey(ctx, []byte(password), salt, passes, memory, threads, uint32(len(expectedHash)))
+	if err != nil {
+		return false, err
+	}
 
 	return subtle.ConstantTimeCompare(expectedHash, computedHash) == 1, nil
 }

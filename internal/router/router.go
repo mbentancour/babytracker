@@ -20,6 +20,7 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 	r := chi.NewRouter()
 
 	// Global middleware
+	r.Use(trustedProxies(cfg))
 	r.Use(middleware.Ingress) // Strip HA ingress path prefix before routing
 	r.Use(middleware.SecurityHeaders)
 	r.Use(middleware.Logging)
@@ -91,8 +92,13 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 	// so this key cannot tell one family member from another. They're sized to
 	// let a household through. The limits that actually protect an account live
 	// in the handlers, keyed by username and by session — see auth.go.
+	//
+	// What these routes read before anyone has signed in is a few short JSON
+	// fields, and that is all the room a body gets.
+	smallBody := middleware.MaxBodySize(64 << 10)
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.RateLimit(60, time.Minute))
+		r.Use(smallBody)
 		r.Post("/api/auth/register", authH.Register)
 		r.Post("/api/auth/login", authH.Login)
 
@@ -102,9 +108,10 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.RateLimit(180, time.Minute))
+		r.Use(smallBody)
 		r.Post("/api/auth/refresh", authH.Refresh)
 	})
-	r.Post("/api/auth/logout", authH.Logout)
+	r.With(smallBody).Post("/api/auth/logout", authH.Logout)
 	r.Get("/api/auth/status", authH.Status)
 
 	// Setup-mode restore: pre-auth, only works when no user exists yet.
@@ -123,6 +130,7 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 	r.Get("/api/setup/status", setupH.Status)
 	r.Group(func(r chi.Router) {
 		r.Use(setupH.RequireSetupMode)
+		r.Use(smallBody)
 		r.Get("/api/setup/wifi/scan", setupH.WifiScan)
 		r.Post("/api/setup/wifi/connect", setupH.WifiConnect)
 		r.Post("/api/setup/ethernet", setupH.EthernetSetup)
@@ -139,11 +147,12 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 	// the access token for a browser that has no cookie)
 	r.Get("/api/events", liveH.Events)
 
-	// Protected API routes (with 1MB body limit for JSON endpoints)
+	// Protected API routes (with 1MB body limit for JSON endpoints, set
+	// first: the access check reads the body too)
 	r.Group(func(r chi.Router) {
+		r.Use(middleware.MaxBodySize(1 << 20))
 		r.Use(middleware.Auth(cfg.JWTSecret, db))
 		r.Use(middleware.RBAC(db))
-		r.Use(middleware.MaxBodySize(1 << 20))
 
 		// Children
 		r.Get("/api/children/", childrenH.List)
@@ -396,6 +405,16 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 	r.Handle("/*", spaHandler)
 
 	return r
+}
+
+// trustedProxies is the first middleware of every router: it decides whose
+// forwarding headers the rest gets to see.
+func trustedProxies(cfg *config.Config) func(http.Handler) http.Handler {
+	proxies, err := middleware.ParseTrustedProxies(cfg.TrustedProxies)
+	if err != nil {
+		slog.Error("TRUSTED_PROXIES: leaving out what could not be read", "error", err)
+	}
+	return proxies.Middleware
 }
 
 // spaHandler serves the embedded React SPA.

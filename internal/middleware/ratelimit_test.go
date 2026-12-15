@@ -95,3 +95,67 @@ func TestRateLimitWindowExpiry(t *testing.T) {
 		t.Fatal("attempt after window expiry should be allowed")
 	}
 }
+
+// A caller that means to count only failures records the attempt before it
+// knows the outcome and takes it back when the attempt was good.
+func TestLimiterForgive(t *testing.T) {
+	rl := NewLimiter(2, time.Minute)
+
+	for i := 0; i < 5; i++ {
+		if !rl.Allow("account") {
+			t.Fatalf("attempt %d refused although every one before it was forgiven", i+1)
+		}
+		rl.Forgive("account")
+	}
+
+	rl.Allow("account")
+	rl.Allow("account")
+	if rl.Allow("account") {
+		t.Fatal("a third attempt allowed with two standing")
+	}
+
+	rl.Forgive("account")
+	if !rl.Allow("account") {
+		t.Fatal("no room after one of the two was forgiven")
+	}
+	if rl.Allow("account") {
+		t.Fatal("forgiving one attempt made room for two")
+	}
+
+	// Nothing recorded, nothing to take back.
+	rl.Forgive("someone else")
+	if !rl.Allow("someone else") {
+		t.Fatal("a key with nothing against it was refused")
+	}
+}
+
+// Behind a proxy the operator listed, the limit counts each client the proxy
+// reports rather than the proxy; what a client adds to the header itself buys
+// it nothing.
+func TestRateLimitCountsTheClientBehindAListedProxy(t *testing.T) {
+	handler := mustProxies(t, "10.0.0.2").Middleware(RateLimit(1, time.Minute)(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})))
+	send := func(forwardedFor string) int {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.RemoteAddr = "10.0.0.2:4000"
+		req.Header.Set("X-Forwarded-For", forwardedFor)
+		handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	if got := send("198.51.100.9"); got != http.StatusOK {
+		t.Fatalf("first client: got %d, want 200", got)
+	}
+	if got := send("198.51.100.10"); got != http.StatusOK {
+		t.Fatalf("second client shares the first one's budget: got %d, want 200", got)
+	}
+	if got := send("198.51.100.9"); got != http.StatusTooManyRequests {
+		t.Fatalf("first client again: got %d, want 429", got)
+	}
+	if got := send("1.2.3.4, 198.51.100.9"); got != http.StatusTooManyRequests {
+		t.Fatalf("an invented first hop bought a new budget: got %d, want 429", got)
+	}
+}

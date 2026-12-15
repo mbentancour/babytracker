@@ -77,14 +77,19 @@ ignored** — the cookie works there and is `HttpOnly`, which is worth keeping.
 
 #### Rate limits
 
-`/api/auth/login` allows 10 attempts per minute **per account**, and
-`/api/auth/refresh` 30 per minute **per user**. They are deliberately not keyed
-by IP: under ingress every request arrives from the Supervisor's proxy, so an
-IP-keyed limit is a single allowance shared by the entire household. Coarser
-per-address ceilings still apply as flood guards.
+`/api/auth/login` allows 10 failed attempts per minute **per account and client
+address**, and 50 per account from all addresses together; a successful sign-in
+is not counted. `/api/auth/refresh` allows 30 per minute **per user**. Neither
+is keyed by IP alone: under ingress, and behind a reverse proxy that
+`TRUSTED_PROXIES` does not list, every request arrives from one address, so an
+IP-keyed limit is a single allowance shared by the entire household. There the
+sign-in limit is simply the account's. Coarser per-address ceilings still apply
+as flood guards.
 
 Exceeding a limit returns `429` with a `Retry-After` header. A `429` is a
-transient condition — **only `401` means the session is gone.**
+transient condition — **only `401` means the session is gone.** So is a `503`
+with `Retry-After` from an endpoint that takes a password: only a few passwords
+are checked at a time, and this one did not get its turn.
 
 ### API Token (for integrations)
 
@@ -1221,6 +1226,8 @@ Content-Type: application/json
 ```
 
 Either one signs the account out everywhere: its refresh tokens are deleted and its access tokens are refused from then on. When the password is the caller's own, the response is a new session in the shape of a login response (and sets the `refresh_token` cookie), so the device the change was made on stays signed in. API tokens are not affected.
+
+A wrong `current_password` counts as a failed sign-in for the account (see [Rate limits](#rate-limits)).
 
 ---
 

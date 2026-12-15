@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -27,7 +26,9 @@ import (
 // So the auth handlers key these buckets by credential instead: the username
 // being tried, or the session being refreshed. That also happens to be the
 // better brute-force control, since it follows the account rather than the
-// network path.
+// network path. Where the client's address does tell clients apart (see
+// TrustedProxies), sign-in counts it as well, so that one client's failures
+// are not everyone's.
 type Limiter struct {
 	mu       sync.Mutex
 	attempts map[string][]time.Time
@@ -92,26 +93,39 @@ func (rl *Limiter) Allow(key string) bool {
 	return true
 }
 
+// Forgive takes back the latest attempt recorded against `key`, for a caller
+// that only means to count the attempts that failed: it calls Allow before it
+// knows the outcome, which holds simultaneous attempts to the budget, and
+// Forgive once the attempt turns out to have been good.
+func (rl *Limiter) Forgive(key string) {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	times := rl.attempts[key]
+	switch len(times) {
+	case 0:
+	case 1:
+		delete(rl.attempts, key)
+	default:
+		rl.attempts[key] = times[:len(times)-1]
+	}
+}
+
 func RateLimit(maxRequests int, window time.Duration) func(http.Handler) http.Handler {
 	rl := NewLimiter(maxRequests, window)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Use RemoteAddr only — X-Forwarded-For is user-controlled and
-			// spoofable (see the note on Limiter for why it can't be trusted
-			// even under ingress). Strip the source port so successive
-			// connections from the same client share a bucket (previously each
-			// new TCP connection got a fresh quota).
+			// Keyed by the client's address: the peer's, without its port, so
+			// that successive connections share a bucket. X-Forwarded-For only
+			// stands in for it when it comes from a proxy the operator listed
+			// (see TrustedProxies); from anyone else it is whatever the
+			// client sent.
 			//
 			// Under HA ingress this key is the Supervisor's proxy for everyone,
 			// so an IP-keyed limit is a whole-deployment ceiling rather than a
 			// per-client one. Endpoints that need to tell clients apart use a
 			// Limiter keyed by credential instead.
-			ip, _, err := net.SplitHostPort(r.RemoteAddr)
-			if err != nil {
-				ip = r.RemoteAddr
-			}
-
-			if !rl.Allow(ip) {
+			if !rl.Allow(ClientKey(r)) {
 				w.Header().Set("Retry-After", "60")
 				pagination.WriteError(w, http.StatusTooManyRequests, "too many requests")
 				return
