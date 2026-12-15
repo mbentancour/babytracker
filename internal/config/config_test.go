@@ -1,6 +1,9 @@
 package config
 
 import (
+	"bytes"
+	"log"
+	"log/slog"
 	"net/url"
 	"strings"
 	"testing"
@@ -64,5 +67,53 @@ func TestParseOIDCScopesAlwaysIncludesOpenID(t *testing.T) {
 		if got := strings.Join(parseOIDCScopes(raw), " "); got != want {
 			t.Errorf("parseOIDCScopes(%q) = %q, want %q", raw, got, want)
 		}
+	}
+}
+
+// warningsFrom runs New with the given JWT_SECRET and returns what it logged.
+func warningsFrom(t *testing.T, secret string, demo bool) string {
+	t.Helper()
+	var logged bytes.Buffer
+	logger, out, flags := slog.Default(), log.Writer(), log.Flags()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() {
+		slog.SetDefault(logger)
+		log.SetOutput(out)
+		log.SetFlags(flags)
+	})
+
+	t.Setenv("DATA_DIR", t.TempDir())
+	t.Setenv("JWT_SECRET", secret)
+	t.Setenv("DEMO_MODE", "")
+	if demo {
+		t.Setenv("DEMO_MODE", "true")
+	}
+	if got := New().JWTSecret; got != secret {
+		t.Fatalf("JWT_SECRET was not used as given: %q", got)
+	}
+	return logged.String()
+}
+
+// A short JWT_SECRET still starts the server, as it always has, but not
+// without a word about it. The word does not repeat the secret.
+func TestShortJWTSecretIsWarnedAbout(t *testing.T) {
+	const short = "your-secret-here"
+	got := warningsFrom(t, short, false)
+	if !strings.Contains(got, "level=WARN") || !strings.Contains(got, "JWT_SECRET is short") {
+		t.Errorf("no warning for a %d-character secret: %q", len(short), got)
+	}
+	if strings.Contains(got, short) {
+		t.Errorf("the warning repeats the secret: %q", got)
+	}
+
+	if got := warningsFrom(t, strings.Repeat("k", minJWTSecret-1), false); !strings.Contains(got, "JWT_SECRET is short") {
+		t.Errorf("no warning one character under the minimum: %q", got)
+	}
+	if got := warningsFrom(t, strings.Repeat("k", minJWTSecret), false); strings.Contains(got, "JWT_SECRET") {
+		t.Errorf("a %d-character secret was warned about: %q", minJWTSecret, got)
+	}
+	// The demo has no sessions and stores nothing.
+	if got := warningsFrom(t, short, true); strings.Contains(got, "JWT_SECRET") {
+		t.Errorf("warned in demo mode: %q", got)
 	}
 }

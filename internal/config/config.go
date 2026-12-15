@@ -174,6 +174,10 @@ func (c *Config) SetSetupMode(v bool) {
 	c.setupMode.Store(v)
 }
 
+// minJWTSecret is the shortest JWT_SECRET that goes without a warning, the
+// length of the ones loadOrCreateSecret accepts from its file.
+const minJWTSecret = 32
+
 func New() *Config {
 	dataDir := envOrDefault("DATA_DIR", "/var/lib/babytracker")
 
@@ -185,6 +189,9 @@ func New() *Config {
 	jwtSecret := os.Getenv("JWT_SECRET")
 	if !demoMode && (jwtSecret == "" || jwtSecret == "change-me-in-production") {
 		jwtSecret = loadOrCreateSecret(dataDir)
+	} else if !demoMode && len(jwtSecret) < minJWTSecret {
+		slog.Warn("JWT_SECRET is short: it signs every session and is the key stored credentials are encrypted with",
+			"length", len(jwtSecret), "hint", "use at least 32 random characters, e.g. `openssl rand -hex 32`, or leave it unset to have one generated")
 	}
 
 	databaseURL := escapeUserinfoAt(envOrDefault("DATABASE_URL", "postgres://babytracker:babytracker@localhost:5432/babytracker?sslmode=prefer"))
