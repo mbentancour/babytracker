@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/mbentancour/babytracker/internal/middleware"
@@ -113,7 +115,7 @@ func (h *ExportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filename := fmt.Sprintf("babytracker_%s_%s.csv", child.FirstName, time.Now().Format("2006-01-02"))
+	filename := fmt.Sprintf("babytracker_%s_%s.csv", fileNamePart(child.FirstName), time.Now().Format("2006-01-02"))
 
 	// Build the whole file in memory before touching the response: once a
 	// header or a flushed row has gone out, a later query error can no longer
@@ -146,6 +148,23 @@ func (h *ExportHandler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	w.Write(buf.Bytes())
+}
+
+// fileNamePart turns a name somebody typed into part of a download's file
+// name: letters, digits, "-" and "_" stay, anything else becomes "_": a
+// quote would otherwise end the header's file name early, and a slash or a
+// control character has no place in one.
+func fileNamePart(name string) string {
+	part := strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r) || r == '-' || r == '_' {
+			return r
+		}
+		return '_'
+	}, name)
+	if strings.Trim(part, "_") == "" {
+		return "child"
+	}
+	return part
 }
 
 func (h *ExportHandler) exportFeedings(w *csv.Writer, childID int) error {
