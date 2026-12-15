@@ -62,7 +62,7 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 	exportH := handlers.NewExportHandler(db)
 	galleryH := handlers.NewGalleryHandler(db, cfg)
 	photosH := handlers.NewPhotosHandler(db, cfg, displayH)
-	usersH := handlers.NewUsersHandler(db)
+	usersH := handlers.NewUsersHandler(db, authH)
 	backupH := handlers.NewBackupHandler(cfg, db)
 	bbImportH := handlers.NewBBImportHandler(db)
 	naraImportH := handlers.NewNaraImportHandler(db, cfg)
@@ -295,18 +295,16 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 		// for their API tokens of any permission: integrations report the
 		// first and offer the second.
 		r.Group(func(r chi.Router) {
-			r.Use(middleware.RequireFreshAdminUser(db))
+			r.Use(middleware.RequireAdminUser)
 			r.Get("/api/backups/", backupH.List)
 			r.Post("/api/backups/", backupH.Create)
 			r.Get("/api/backups/destinations", backupH.ListDestinations)
 		})
 
-		// Admin-only routes get a defence-in-depth fresh-admin check so a
-		// demoted admin can't exercise their access token's remaining TTL
-		// against destructive endpoints. Handlers still call requireAdmin for
+		// Admin-only routes. Handlers still call requireAdmin for
 		// belt-and-braces.
 		r.Group(func(r chi.Router) {
-			r.Use(middleware.RequireFreshAdmin(db))
+			r.Use(middleware.RequireAdmin)
 
 			// Backups
 			r.Get("/api/backups/download", backupH.Download)
@@ -355,9 +353,9 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 
 		r.Delete("/api/{entityType}/{id}/photo", mediaH.DeleteEntryPhoto)
 
-		// System controls (admin only — fresh DB check + handler check)
+		// System controls (admin only — checked here and in the handlers)
 		r.Group(func(r chi.Router) {
-			r.Use(middleware.RequireFreshAdmin(db))
+			r.Use(middleware.RequireAdmin)
 			r.Post("/api/system/restart", systemH.Restart)
 			r.Post("/api/system/shutdown", systemH.Shutdown)
 			r.Get("/api/system/storage", systemH.Storage)
@@ -377,9 +375,9 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 		r.Post("/api/{entityType}/{id}/photo", mediaH.UploadEntryPhoto)
 
 		// Restore is the single most destructive endpoint — drop+recreate
-		// schema. Re-check admin status from the DB.
+		// schema.
 		r.Group(func(r chi.Router) {
-			r.Use(middleware.RequireFreshAdmin(db))
+			r.Use(middleware.RequireAdmin)
 			r.Post("/api/backups/restore", backupH.Restore)
 
 			// Nara Baby import: an export upload, so it lives here rather

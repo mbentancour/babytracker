@@ -52,7 +52,7 @@ func TestCreateForAnotherChildIsRefused(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO user_children (user_id, child_id, role_id) SELECT $1, $2, id FROM roles WHERE name = 'parent'`, sitterID, mine); err != nil {
 		t.Fatal(err)
 	}
-	sitter, err := crypto.GenerateAccessToken(cfg.JWTSecret, sitterID, "sitter", false)
+	sitter, err := crypto.GenerateAccessToken(cfg.JWTSecret, sitterID, "sitter", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}

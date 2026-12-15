@@ -216,7 +216,7 @@ func TestLiveEventsReachThoseWhoCanSeeTheChild(t *testing.T) {
 		if _, err := db.Exec(`INSERT INTO user_children (user_id, child_id, role_id) SELECT $1, $2, id FROM roles WHERE name = $3`, id, childID, role); err != nil {
 			t.Fatal(err)
 		}
-		token, err := crypto.GenerateAccessToken(cfg.JWTSecret, id, name, false)
+		token, err := crypto.GenerateAccessToken(cfg.JWTSecret, id, name, false, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -331,7 +331,7 @@ func TestLiveEventsWithAnAccessToken(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO user_children (user_id, child_id, role_id) SELECT $1, $2, id FROM roles WHERE name = 'viewer'`, noraID, rosa); err != nil {
 		t.Fatal(err)
 	}
-	noraToken, err := crypto.GenerateAccessToken(cfg.JWTSecret, noraID, "nora", false)
+	noraToken, err := crypto.GenerateAccessToken(cfg.JWTSecret, noraID, "nora", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}

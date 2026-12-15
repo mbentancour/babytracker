@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -16,10 +18,12 @@ import (
 
 type UsersHandler struct {
 	db *sqlx.DB
+	// auth starts the session that replaces the ones a password change ends.
+	auth *AuthHandler
 }
 
-func NewUsersHandler(db *sqlx.DB) *UsersHandler {
-	return &UsersHandler{db: db}
+func NewUsersHandler(db *sqlx.DB, auth *AuthHandler) *UsersHandler {
+	return &UsersHandler{db: db, auth: auth}
 }
 
 func (h *UsersHandler) requireAdmin(r *http.Request) bool {
@@ -163,16 +167,26 @@ func (h *UsersHandler) ChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	_, err = h.db.Exec(`UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2`, hash, userID)
+	// Every session of the account ends with the old password, on every
+	// device, this one included.
+	user, err = models.SetUserPassword(h.db, userID, hash)
 	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to update password")
 		return
 	}
+	h.passwordChanged(w, r, user, "password changed")
+}
 
-	// Invalidate all refresh tokens so other sessions are logged out
-	models.DeleteUserRefreshTokens(h.db, userID)
-
-	pagination.WriteJSON(w, http.StatusOK, map[string]string{"status": "password changed"})
+// passwordChanged answers a request that changed the caller's own password.
+// The change ended the session the request was made with, so the answer
+// carries a new one, in the shape of a sign-in. An API token is not a session
+// and goes on working: its caller gets the plain status.
+func (h *UsersHandler) passwordChanged(w http.ResponseWriter, r *http.Request, user *models.User, status string) {
+	if _, _, viaToken := middleware.APIToken(r.Context()); viaToken || h.auth == nil {
+		pagination.WriteJSON(w, http.StatusOK, map[string]string{"status": status})
+		return
+	}
+	h.auth.issueTokens(w, r, user)
 }
 
 type resetPasswordRequest struct {
@@ -208,14 +222,21 @@ func (h *UsersHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err = h.db.Exec(`UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2`, hash, id)
+	// Every session of that account ends: whoever had the old password, or a
+	// device signed in with it, is out at once.
+	user, err := models.SetUserPassword(h.db, id, hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		pagination.WriteError(w, http.StatusNotFound, "user not found")
+		return
+	}
 	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to reset password")
 		return
 	}
-
-	models.DeleteUserRefreshTokens(h.db, id)
-
+	if id == middleware.GetUserID(r.Context()) {
+		h.passwordChanged(w, r, user, "password reset")
+		return
+	}
 	pagination.WriteJSON(w, http.StatusOK, map[string]string{"status": "password reset"})
 }
 

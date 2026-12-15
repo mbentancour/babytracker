@@ -10,13 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jmoiron/sqlx"
 	"github.com/mbentancour/babytracker/internal/config"
 	"github.com/mbentancour/babytracker/internal/crypto"
+	"github.com/mbentancour/babytracker/internal/middleware"
 	"github.com/mbentancour/babytracker/internal/models"
 	"github.com/mbentancour/babytracker/internal/pagination"
 	"github.com/mbentancour/babytracker/internal/photostore"
@@ -43,12 +43,9 @@ func (h *MediaHandler) broadcastIfPhoto() {
 // cookie fallback lets browsers display photos while keeping them
 // authenticated.
 func (h *MediaHandler) viewer(r *http.Request) (int, bool) {
-	if authHeader := r.Header.Get("Authorization"); authHeader != "" {
-		parts := strings.SplitN(authHeader, " ", 2)
-		if len(parts) == 2 && parts[0] == "Bearer" {
-			if claims, err := crypto.ValidateAccessToken(h.cfg.JWTSecret, parts[1]); err == nil {
-				return claims.UserID, true
-			}
+	if claims, err := middleware.BearerClaims(h.cfg.JWTSecret, r); err == nil {
+		if user, err := middleware.SessionUser(h.db, claims); err == nil {
+			return user.ID, true
 		}
 	}
 	if cookie, err := r.Cookie("refresh_token"); err == nil && cookie.Value != "" {

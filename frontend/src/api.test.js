@@ -420,6 +420,36 @@ describe("session persistence and refresh", () => {
     expect(mod.getAccessToken()).toBeNull();
   });
 
+  // A password change ends every session of the account, the one it was made
+  // from included; the answer carries the session to go on with.
+  it("goes on with the session a password change answers with", async () => {
+    mod.enableTokenPersistence();
+    vi.stubGlobal("fetch", statusFetch(200, session(1)));
+    await mod.api.login("parent", "pw");
+
+    const fetchMock = statusFetch(200, session(2));
+    vi.stubGlobal("fetch", fetchMock);
+    await mod.api.changePassword("pw", "new-pw");
+
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(String(url)).toContain("/users/me/password");
+    expect(options.headers.Authorization).toBe("Bearer access-1");
+    expect(mod.getAccessToken()).toBe("access-2");
+    expect(localStorage.getItem("babytracker_refresh_token")).toBe("refresh-2");
+  });
+
+  it("keeps its session when an admin resets someone else's password", async () => {
+    mod.enableTokenPersistence();
+    vi.stubGlobal("fetch", statusFetch(200, session(1)));
+    await mod.api.login("admin", "pw");
+
+    vi.stubGlobal("fetch", statusFetch(200, { status: "password reset" }));
+    await mod.api.resetUserPassword(7, "new-pw");
+
+    expect(mod.getAccessToken()).toBe("access-1");
+    expect(localStorage.getItem("babytracker_refresh_token")).toBe("refresh-1");
+  });
+
   it("hands the refresh token to logout so the server can revoke it", async () => {
     localStorage.setItem("babytracker_refresh_token", "stored-refresh");
     mod.enableTokenPersistence();

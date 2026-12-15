@@ -79,7 +79,7 @@ func importTestAdmin(t *testing.T, db *sqlx.DB) (*config.Config, string) {
 	}
 	cfg := &config.Config{JWTSecret: "router-test-secret-0123456789abcdef", UnitSystem: "metric", DataDir: t.TempDir()}
 	cfg.CertsDir = cfg.DataDir
-	token, err := crypto.GenerateAccessToken(cfg.JWTSecret, adminID, "admin", true)
+	token, err := crypto.GenerateAccessToken(cfg.JWTSecret, adminID, "admin", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}

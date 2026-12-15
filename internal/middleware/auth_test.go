@@ -63,32 +63,11 @@ func TestAuthUnknownScheme(t *testing.T) {
 	}
 }
 
-func TestAuthValidBearerToken(t *testing.T) {
-	token, err := crypto.GenerateAccessToken(testSecret, 42, "alice", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	next := &okHandler{}
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/config", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	Auth(testSecret, nil)(next).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("want 200, got %d (%s)", rec.Code, rec.Body.String())
-	}
-	if !next.called {
-		t.Fatal("handler not called")
-	}
-	if next.userID != 42 || next.username != "alice" || !next.isAdmin {
-		t.Fatalf("context mismatch: userID=%d username=%q isAdmin=%v",
-			next.userID, next.username, next.isAdmin)
-	}
-}
+// A token that is valid is then checked against the account in the database
+// (SessionUser), which the router tests cover.
 
 func TestAuthWrongSecret(t *testing.T) {
-	token, err := crypto.GenerateAccessToken("some-other-secret", 1, "eve", false)
+	token, err := crypto.GenerateAccessToken("some-other-secret", 1, "eve", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}

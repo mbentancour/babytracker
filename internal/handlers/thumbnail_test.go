@@ -20,7 +20,7 @@ import (
 // than the chi wildcard param.
 func serveSizeReq(t *testing.T, h *MediaHandler, userID int, filename, size string) *httptest.ResponseRecorder {
 	t.Helper()
-	token, err := crypto.GenerateAccessToken(serveTestSecret, userID, "u", false)
+	token, err := crypto.GenerateAccessToken(serveTestSecret, userID, "u", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}

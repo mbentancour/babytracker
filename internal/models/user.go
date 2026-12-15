@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/mbentancour/babytracker/internal/crypto"
 )
 
 type User struct {
@@ -15,18 +16,77 @@ type User struct {
 	PasswordHash string `db:"password_hash" json:"-"`
 	IsAdmin      bool   `db:"is_admin" json:"is_admin"`
 	// UI is the id of the UI this user gets by default; "" is the default UI.
-	UI        string    `db:"ui" json:"ui"`
-	CreatedAt time.Time `db:"created_at" json:"created_at"`
-	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+	UI string `db:"ui" json:"ui"`
+	// SessionStamp is carried by the access tokens issued to the user, and an
+	// access token is refused once it differs. Giving the user a new one
+	// therefore ends every session they have.
+	SessionStamp string    `db:"session_stamp" json:"-"`
+	CreatedAt    time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt    time.Time `db:"updated_at" json:"updated_at"`
 }
 
+// A new account starts with a session stamp of its own, so that a token of
+// an earlier account that had the same id (ids start over after a restore)
+// is not taken for one of this account.
 func CreateUser(db *sqlx.DB, username, passwordHash string, isAdmin bool) (*User, error) {
+	stamp, err := crypto.NewSessionStamp()
+	if err != nil {
+		return nil, err
+	}
 	var user User
-	err := db.QueryRowx(
-		`INSERT INTO users (username, password_hash, is_admin) VALUES ($1, $2, $3) RETURNING *`,
-		username, passwordHash, isAdmin,
+	err = db.QueryRowx(
+		`INSERT INTO users (username, password_hash, is_admin, session_stamp) VALUES ($1, $2, $3, $4) RETURNING *`,
+		username, passwordHash, isAdmin, stamp,
 	).StructScan(&user)
 	return &user, err
+}
+
+// SetUserPassword stores a new password hash and ends every session of the
+// user: the refresh tokens are deleted, and the access tokens issued so far
+// stop being good. It returns the user as it is afterwards, or sql.ErrNoRows.
+func SetUserPassword(db *sqlx.DB, id int, passwordHash string) (*User, error) {
+	stamp, err := crypto.NewSessionStamp()
+	if err != nil {
+		return nil, err
+	}
+	tx, err := db.Beginx()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var user User
+	if err := tx.QueryRowx(
+		`UPDATE users SET password_hash = $1, session_stamp = $2, updated_at = NOW() WHERE id = $3 RETURNING *`,
+		passwordHash, stamp, id,
+	).StructScan(&user); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`DELETE FROM refresh_tokens WHERE user_id = $1`, id); err != nil {
+		return nil, err
+	}
+	return &user, tx.Commit()
+}
+
+// EndAllSessions signs every user out, as SetUserPassword does for one.
+func EndAllSessions(db *sqlx.DB) error {
+	stamp, err := crypto.NewSessionStamp()
+	if err != nil {
+		return err
+	}
+	tx, err := db.Beginx()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`UPDATE users SET session_stamp = $1`, stamp); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM refresh_tokens`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ErrUsersExist is returned by CreateFirstUser when an account already exists.
@@ -52,10 +112,14 @@ func CreateFirstUser(db *sqlx.DB, username, passwordHash string) (*User, error) 
 	if count > 0 {
 		return nil, ErrUsersExist
 	}
+	stamp, err := crypto.NewSessionStamp()
+	if err != nil {
+		return nil, err
+	}
 	var user User
 	if err := tx.QueryRowx(
-		`INSERT INTO users (username, password_hash, is_admin) VALUES ($1, $2, TRUE) RETURNING *`,
-		username, passwordHash,
+		`INSERT INTO users (username, password_hash, is_admin, session_stamp) VALUES ($1, $2, TRUE, $3) RETURNING *`,
+		username, passwordHash, stamp,
 	).StructScan(&user); err != nil {
 		return nil, err
 	}

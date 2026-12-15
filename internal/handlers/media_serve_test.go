@@ -19,7 +19,7 @@ const serveTestSecret = "serve-photo-test-secret-0123456789"
 // mirroring how the router mounts it (chi URL param "*").
 func serveReq(t *testing.T, h *MediaHandler, userID int, filename string) *httptest.ResponseRecorder {
 	t.Helper()
-	token, err := crypto.GenerateAccessToken(serveTestSecret, userID, "u", false)
+	token, err := crypto.GenerateAccessToken(serveTestSecret, userID, "u", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}

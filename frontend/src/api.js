@@ -709,16 +709,21 @@ export const api = {
   revokeAccess: (userId, childId) =>
     request(`users/${userId}/access/${childId}`, { method: "DELETE" }),
   getCurrentUserAccess: () => request("users/me"),
+  // A password change ends every session of the account. The answer carries
+  // the one this device goes on with.
   changePassword: (currentPassword, newPassword) =>
-    request("users/me/password", { method: "PUT", body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }) }),
+    request("users/me/password", { method: "PUT", body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }) })
+      .then(storeSession),
   // Which UI the signed-in user gets by default ("" = the default UI).
   setMyUi: (ui) => request("users/me/ui", { method: "PUT", body: JSON.stringify({ ui }) }),
   // The same for another user (admin).
   setUserUi: (userId, ui) => request(`users/${userId}/ui`, { method: "PUT", body: JSON.stringify({ ui }) }),
   // The UI for every account that has not chosen one (admin). "" = built-in.
   setDefaultUi: (ui) => request("settings/ui", { method: "PUT", body: JSON.stringify({ ui }) }),
+  // Likewise when the password an admin resets is their own.
   resetUserPassword: (userId, newPassword) =>
-    request(`users/${userId}/password`, { method: "PUT", body: JSON.stringify({ new_password: newPassword }) }),
+    request(`users/${userId}/password`, { method: "PUT", body: JSON.stringify({ new_password: newPassword }) })
+      .then(storeSession),
   // Starts linking the signed-in account to the OIDC provider. Returns
   // { url } for the browser to navigate to; the server has set the flow cookie.
   linkOIDC: () => request("auth/oidc/link", { method: "POST" }),

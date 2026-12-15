@@ -204,40 +204,31 @@ func RBAC(db *sqlx.DB) func(http.Handler) http.Handler {
 	}
 }
 
-// RequireFreshAdmin guards the endpoints that administer the instance: the
-// caller is an admin right now (RequireFreshAdminUser), and an API token
-// additionally has the admin permission (RequireAdminToken).
-func RequireFreshAdmin(db *sqlx.DB) func(http.Handler) http.Handler {
-	fresh := RequireFreshAdminUser(db)
-	return func(next http.Handler) http.Handler {
-		return RequireAdminToken(fresh(next))
-	}
+// RequireAdmin guards the endpoints that administer the instance: the caller
+// is an admin (RequireAdminUser), and an API token additionally has the admin
+// permission (RequireAdminToken). Composes on top of Auth.
+func RequireAdmin(next http.Handler) http.Handler {
+	return RequireAdminToken(RequireAdminUser(next))
 }
 
-// RequireFreshAdminUser re-checks the current user's admin status against the
-// database on every request. The JWT claim carries is_admin for the access
-// token's lifetime (15 min) so a demoted admin would otherwise retain privileges
-// until expiry — we can't afford that on destructive endpoints (restore,
-// destination CRUD, user management, shutdown). Composes on top of Auth.
+// RequireAdminUser lets a request through when its user is an admin. Auth
+// reads the user from the database on every request, so this is the account
+// as it is now and not as it was when it signed in.
 //
 // On its own it lets an admin's API tokens of any permission through, which
 // is for the few admin endpoints an integration is meant to use.
-func RequireFreshAdminUser(db *sqlx.DB) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			uid := GetUserID(r.Context())
-			if uid == 0 {
-				pagination.WriteError(w, http.StatusUnauthorized, "not authenticated")
-				return
-			}
-			user, err := models.GetUserByID(db, uid)
-			if err != nil || user == nil || !user.IsAdmin {
-				pagination.WriteError(w, http.StatusForbidden, "admin access required")
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
+func RequireAdminUser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if GetUserID(r.Context()) == 0 {
+			pagination.WriteError(w, http.StatusUnauthorized, "not authenticated")
+			return
+		}
+		if isAdmin, ok := r.Context().Value(IsAdminKey).(bool); !ok || !isAdmin {
+			pagination.WriteError(w, http.StatusForbidden, "admin access required")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // getChildIDFromRequest extracts the child ID from query params or JSON body.
