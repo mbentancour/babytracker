@@ -35,6 +35,12 @@ var childOwnedTables = map[string]string{
 	"milk_waste": "pumping",
 }
 
+// TableFeature returns the RBAC feature that gates a child-owned table.
+func TableFeature(table string) (string, bool) {
+	feature, ok := childOwnedTables[table]
+	return feature, ok
+}
+
 // Sentinel errors returned by EnsureRecordWritable so handlers can map them
 // to appropriate HTTP status codes without parsing strings.
 var (

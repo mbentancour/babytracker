@@ -21,7 +21,7 @@ func NewHeightHandler(db *sqlx.DB) *HeightHandler {
 }
 
 func (h *HeightHandler) List(w http.ResponseWriter, r *http.Request) {
-	accessible, ok := accessibleChildren(w, r, h.db)
+	accessible, ok := readableChildren(w, r, h.db, "height")
 	if !ok {
 		return
 	}

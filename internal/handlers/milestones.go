@@ -21,7 +21,7 @@ func NewMilestonesHandler(db *sqlx.DB) *MilestonesHandler {
 }
 
 func (h *MilestonesHandler) List(w http.ResponseWriter, r *http.Request) {
-	accessible, ok := accessibleChildren(w, r, h.db)
+	accessible, ok := readableChildren(w, r, h.db, "milestones")
 	if !ok {
 		return
 	}

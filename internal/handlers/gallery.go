@@ -134,6 +134,20 @@ func (h *GalleryHandler) List(w http.ResponseWriter, r *http.Request) {
 		items = []GalleryItem{}
 	}
 
+	// The gallery is gated by the photo feature. What an entry says belongs
+	// to the entry's own feature: a caller who may not read it gets the photo
+	// without the entry's details.
+	for i := range items {
+		table, ok := models.TagEntityTypeToTable[items[i].EntityType]
+		if !ok {
+			continue
+		}
+		if feature, ok := models.TableFeature(table); ok && perms.Level(childID, feature) == "none" {
+			items[i].Label = "Photo"
+			items[i].Detail = nil
+		}
+	}
+
 	// Add photos from the photos table that have NO child tags (shared)
 	var sharedDBPhotos []GalleryItem
 	h.db.Select(&sharedDBPhotos, `

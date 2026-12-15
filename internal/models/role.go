@@ -208,6 +208,31 @@ func GetAccessibleChildIDs(db *sqlx.DB, userID int) ([]int, error) {
 	return ids, err
 }
 
+// GetReadableChildIDs returns the children for which a user may read one
+// feature (see TableFeature): the scope of a listing of that feature's
+// entries. Admins get all children.
+//
+// GetAccessibleChildIDs is not that scope. It says which children a user has
+// been given any role for, and a role need not include every feature.
+func GetReadableChildIDs(db *sqlx.DB, userID int, feature string) ([]int, error) {
+	var isAdmin bool
+	db.Get(&isAdmin, `SELECT is_admin FROM users WHERE id = $1`, userID)
+	if isAdmin {
+		var ids []int
+		err := db.Select(&ids, `SELECT id FROM children ORDER BY id`)
+		return ids, err
+	}
+
+	var ids []int
+	err := db.Select(&ids, `
+		SELECT uc.child_id
+		FROM user_children uc
+		JOIN role_permissions rp ON rp.role_id = uc.role_id
+		WHERE uc.user_id = $1 AND rp.feature = $2 AND rp.access_level IN ('read', 'write')
+		ORDER BY uc.child_id`, userID, feature)
+	return ids, err
+}
+
 // GetChildViewerIDs returns the users who can see at least one of these
 // children: the other way round from GetAccessibleChildIDs. Admins see every
 // child, so they are always among them.

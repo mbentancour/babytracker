@@ -24,7 +24,7 @@ func NewTimersHandler(db *sqlx.DB) *TimersHandler {
 }
 
 func (h *TimersHandler) List(w http.ResponseWriter, r *http.Request) {
-	accessible, ok := accessibleChildren(w, r, h.db)
+	accessible, ok := readableChildren(w, r, h.db, "timers")
 	if !ok {
 		return
 	}

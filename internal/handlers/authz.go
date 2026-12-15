@@ -84,12 +84,25 @@ func ensurePhotoWritable(w http.ResponseWriter, r *http.Request, db *sqlx.DB, ph
 	return true
 }
 
-// accessibleChildren returns the caller's accessible child IDs for List-style
-// handlers. On lookup failure, writes a 500 response and returns (nil, false);
-// the handler should just `return`.
-func accessibleChildren(w http.ResponseWriter, r *http.Request, db *sqlx.DB) ([]int, bool) {
+// readableChildren returns the children whose rows of a child-owned table the
+// caller may read, for List-style handlers: the role a user has for a child
+// decides feature by feature what they see of it. Admins get every child. On
+// lookup failure it writes a 500 response and returns (nil, false); the
+// handler should just `return`.
+func readableChildren(w http.ResponseWriter, r *http.Request, db *sqlx.DB, table string) ([]int, bool) {
+	feature, ok := models.TableFeature(table)
+	if !ok {
+		pagination.WriteError(w, http.StatusInternalServerError, "access check failed")
+		return nil, false
+	}
+	return childrenWithFeature(w, r, db, feature)
+}
+
+// childrenWithFeature is readableChildren by feature name, for what is not a
+// child-owned table (the photo gallery).
+func childrenWithFeature(w http.ResponseWriter, r *http.Request, db *sqlx.DB, feature string) ([]int, bool) {
 	userID := middleware.GetUserID(r.Context())
-	ids, err := models.GetAccessibleChildIDs(db, userID)
+	ids, err := models.GetReadableChildIDs(db, userID, feature)
 	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "access check failed")
 		return nil, false

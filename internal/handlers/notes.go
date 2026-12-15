@@ -22,7 +22,7 @@ func NewNotesHandler(db *sqlx.DB) *NotesHandler {
 }
 
 func (h *NotesHandler) List(w http.ResponseWriter, r *http.Request) {
-	accessible, ok := accessibleChildren(w, r, h.db)
+	accessible, ok := readableChildren(w, r, h.db, "notes")
 	if !ok {
 		return
 	}

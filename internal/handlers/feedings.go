@@ -21,7 +21,7 @@ func NewFeedingsHandler(db *sqlx.DB) *FeedingsHandler {
 }
 
 func (h *FeedingsHandler) List(w http.ResponseWriter, r *http.Request) {
-	accessible, ok := accessibleChildren(w, r, h.db)
+	accessible, ok := readableChildren(w, r, h.db, "feedings")
 	if !ok {
 		return
 	}

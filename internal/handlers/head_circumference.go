@@ -21,7 +21,7 @@ func NewHeadCircumferenceHandler(db *sqlx.DB) *HeadCircumferenceHandler {
 }
 
 func (h *HeadCircumferenceHandler) List(w http.ResponseWriter, r *http.Request) {
-	accessible, ok := accessibleChildren(w, r, h.db)
+	accessible, ok := readableChildren(w, r, h.db, "head_circumference")
 	if !ok {
 		return
 	}

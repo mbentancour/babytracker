@@ -48,13 +48,13 @@ func (h *PhotosHandler) List(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		accessible, ok := accessibleChildren(w, r, h.db)
+		accessible, ok := childrenWithFeature(w, r, h.db, "photo")
 		if !ok {
 			return
 		}
 		if len(accessible) > 0 {
-			// Non-admins see only photos tagged with at least one child they
-			// can access. Untagged photos stay admin-only.
+			// Non-admins see only photos tagged with at least one child
+			// whose gallery they can see. Untagged photos stay admin-only.
 			placeholders := make([]string, len(accessible))
 			args := make([]any, len(accessible))
 			for i, id := range accessible {

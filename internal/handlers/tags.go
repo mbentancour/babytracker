@@ -100,16 +100,21 @@ func (h *TagsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetEntityTagsBulk returns { "<entity_id>": [tags...] } for every entity of
-// the given type that has at least one tag. Scoped to the caller's accessible
-// children so a non-admin can't enumerate cross-tenant tag metadata by walking
-// entity types.
+// the given type that has at least one tag. Scoped to the children whose
+// entries of that type the caller may read, so a non-admin can't enumerate
+// cross-tenant tag metadata by walking entity types.
 func (h *TagsHandler) GetEntityTagsBulk(w http.ResponseWriter, r *http.Request) {
 	entityType := r.URL.Query().Get("entity_type")
 	if entityType == "" {
 		pagination.WriteError(w, http.StatusBadRequest, "entity_type required")
 		return
 	}
-	accessible, ok := accessibleChildren(w, r, h.db)
+	table, known := models.TagEntityTypeToTable[entityType]
+	if !known {
+		pagination.WriteJSON(w, http.StatusOK, map[int][]models.Tag{})
+		return
+	}
+	accessible, ok := readableChildren(w, r, h.db, table)
 	if !ok {
 		return
 	}
