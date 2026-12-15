@@ -14,6 +14,7 @@ import (
 	"github.com/mbentancour/babytracker/internal/config"
 	"github.com/mbentancour/babytracker/internal/handlers"
 	"github.com/mbentancour/babytracker/internal/middleware"
+	"github.com/mbentancour/babytracker/internal/pagination"
 )
 
 func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
@@ -400,11 +401,44 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 		})
 	})
 
-	// SPA serving - serve frontend static files
-	spaHandler := newSPAHandler()
-	r.Handle("/*", spaHandler)
+	// Whatever no route above claims: the web app and its files, and inside
+	// the API a JSON answer.
+	serveRest(r, newSPAHandler())
 
 	return r
+}
+
+// isAPIPath reports whether a path belongs to the API and not to the web app.
+func isAPIPath(path string) bool {
+	return path == "/api" || strings.HasPrefix(path, "/api/")
+}
+
+// serveRest sets what the router answers where no route does. Outside the API
+// that is the web app: one of its files, or its page for a route of its own.
+// Inside the API it is JSON like every other answer there: 404 for a path the
+// API does not have, 405 for one it has for other methods. The app's page and
+// a 200 would tell a client that its request worked.
+func serveRest(r *chi.Mux, app http.Handler) {
+	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
+		if isAPIPath(req.URL.Path) {
+			pagination.WriteError(w, http.StatusNotFound, "not found")
+			return
+		}
+		app.ServeHTTP(w, req)
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
+		// The router matches on the escaped path when a request has one.
+		path := req.URL.RawPath
+		if path == "" {
+			path = req.URL.Path
+		}
+		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+			if r.Match(chi.NewRouteContext(), method, path) {
+				w.Header().Add("Allow", method)
+			}
+		}
+		pagination.WriteError(w, http.StatusMethodNotAllowed, "method not allowed")
+	})
 }
 
 // trustedProxies is the first middleware of every router: it decides whose

@@ -59,11 +59,6 @@ func TestRoutesThatTakeABodyLimitIt(t *testing.T) {
 		default:
 			return nil
 		}
-		// The app's own files, whatever the method: nothing there reads a
-		// body.
-		if route == "/*" {
-			return nil
-		}
 		checked++
 		limited := false
 		for _, mw := range mws {

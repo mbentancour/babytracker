@@ -6,6 +6,10 @@ Base URL: `https://<host>/api` (production — default port 443)
 > ingress proxy. External clients should use the HA-provided URL, not
 > the internal port.
 
+Paths are exact, trailing slash included. A path the API does not have is
+answered with a 404 and `{"error": "not found"}`, and one it has for other
+methods with a 405 and an `Allow` header.
+
 ## Authentication
 
 All API endpoints require authentication. Two methods are supported:
