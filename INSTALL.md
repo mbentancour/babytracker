@@ -156,6 +156,10 @@ A `docker-compose.yml` is included in the repository.
 ```bash
 git clone https://github.com/mbentancour/babytracker.git
 cd babytracker
+
+# The database needs a password, in the .env file next to the compose file
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > deploy/docker/.env
+
 docker compose -f deploy/docker/docker-compose.yml up -d
 ```
 
@@ -163,6 +167,8 @@ This starts two containers: the BabyTracker app and PostgreSQL 18.
 
 - Default port: **443** (HTTPS)
 - The database is kept in the `pgdata` volume, and the app's data directory (photos, local backups, certificates, the generated JWT secret) in the `appdata` volume.
+
+Compose looks for `.env` in the directory of the compose file, so here it is `deploy/docker/.env`; a `.env` in the repository root is not read. Keep the file: the database takes its password when it is first created, and every later `docker compose` command reads it.
 
 `JWT_SECRET` can stay unset: the app creates one and keeps it in `appdata`. To set your own, put it in the `.env` file next to the compose file, so that every start uses the same one.
 
@@ -188,11 +194,11 @@ docker compose -f deploy/docker/docker-compose.yml up -d
 
 ### Environment variables
 
-Pass these via `environment` in your compose file or on the command line:
+The compose file takes these from `deploy/docker/.env`:
 
-`DATABASE_URL`, `DATA_DIR`, `JWT_SECRET`, `UNIT_SYSTEM`, `DEMO_MODE`
+`POSTGRES_PASSWORD` (required), `POSTGRES_USER`, `POSTGRES_DB`, `DATABASE_URL`, `JWT_SECRET`, `UNIT_SYSTEM`, `DEMO_MODE`
 
-See the [Configuration Reference](#7-configuration-reference) for the full list.
+Any other setting goes under `environment` in the compose file. See the [Configuration Reference](#7-configuration-reference) for the full list.
 
 ---
 
