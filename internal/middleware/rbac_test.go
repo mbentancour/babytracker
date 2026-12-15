@@ -5,8 +5,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/mbentancour/babytracker/internal/models"
 )
 
 // rbacRequest runs a request through RBAC with the given auth context.
@@ -209,5 +212,15 @@ func TestGetChildIDInvalidValues(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	if got := getChildIDFromRequest(req); got != 0 {
 		t.Fatalf("want 0 for negative child in body, got %d", got)
+	}
+}
+
+// A path is gated by a feature a role can be given: one that is not in
+// models.Features could not be granted to anybody.
+func TestPathsAreGatedByFeaturesARoleCanHave(t *testing.T) {
+	for path, feature := range pathFeatureMap {
+		if !slices.Contains(models.Features, feature) {
+			t.Errorf("%s is gated by %q, which is not in models.Features", path, feature)
+		}
 	}
 }

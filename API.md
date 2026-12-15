@@ -708,6 +708,8 @@ Reading needs `read` on the feature. A list requested without `?child=` holds th
 
 Features: `feeding`, `sleep`, `diaper`, `tummy`, `temp`, `weight`, `height`, `headcirc`, `pumping`, `bmi`, `medication`, `milestone`, `note`, `photo`
 
+A role is given levels for these features only: another feature name or level is answered with 400, and an update of a role that does not exist with 404.
+
 ---
 
 ## Webhooks
