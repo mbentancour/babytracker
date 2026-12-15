@@ -2,3 +2,7 @@
 # node_modules in the build context would overwrite the image's Linux install
 # with host binaries (e.g. macOS rolldown bindings) and break `vite build`.
 **/node_modules
+
+# The settings Compose reads, the database password among them. No build
+# needs them.
+**/.env

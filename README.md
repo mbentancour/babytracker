@@ -50,10 +50,13 @@ The fastest way to try BabyTracker is with Docker Compose:
 ```bash
 git clone https://github.com/mbentancour/babytracker.git
 cd babytracker
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > deploy/docker/.env
 docker compose -f deploy/docker/docker-compose.yml up
 ```
 
 Then visit [https://localhost](https://localhost).
+
+The third line gives the database a password, in the `.env` file Compose reads next to the compose file.
 
 As an alternative to Docker, [Podman](https://podman.io/) is also supported with
 Podman Compose [v1.6.0](https://github.com/containers/podman-compose/releases/tag/v1.6.0)
