@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 90
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Image generation needs several GB of temporary disk space. These
       # preinstalled SDKs are not used by this workflow and can exhaust the
@@ -34,11 +34,11 @@ jobs:
           echo "=== Available disk space ==="
           df -h /tmp "$GITHUB_WORKSPACE"
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
 
@@ -78,8 +78,18 @@ jobs:
              deploy/common/setup-ufw.sh \
              "${STAGING}/usr/lib/babytracker/common/"
 
-      - name: Clone rpi-image-gen
-        run: git clone --depth 1 https://github.com/raspberrypi/rpi-image-gen.git /tmp/rpi-image-gen
+      - name: Fetch rpi-image-gen
+        env:
+          # The commit the image is built with: what is fetched here installs
+          # packages with sudo on the runner and builds the system image, so
+          # it is a reviewed commit and not whatever master is at the time.
+          RPI_IMAGE_GEN_COMMIT: 4c972c262a980e5989f3afa58173ecb01a651287
+        run: |
+          git init -q /tmp/rpi-image-gen
+          cd /tmp/rpi-image-gen
+          git remote add origin https://github.com/raspberrypi/rpi-image-gen.git
+          git fetch -q --depth 1 origin "$RPI_IMAGE_GEN_COMMIT"
+          git checkout -q --detach FETCH_HEAD
 
       - name: Install rpi-image-gen dependencies
         run: |
@@ -296,7 +306,7 @@ jobs:
           ls -lh "${IMG}.xz"
 
       - name: Upload entire output dir
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: babytracker-pi-image
           path: |
@@ -305,7 +315,7 @@ jobs:
 
       - name: Upload to release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: |
             /tmp/rpi-image-gen/work/image-babytracker/*.img.xz
