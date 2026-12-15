@@ -3,12 +3,16 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/mbentancour/babytracker/internal/config"
@@ -22,13 +26,39 @@ import (
 // handler would hang indefinitely and the captive portal would appear dead.
 const setupScriptTimeout = 2 * time.Minute
 
+// statusMaxAge is how long a look at the network interfaces is reused. The
+// status endpoint takes no sign-in and each look starts up to three nmcli
+// processes.
+const statusMaxAge = 2 * time.Second
+
 type SetupHandler struct {
 	cfg *config.Config
 	db  *sqlx.DB
+
+	// run starts a program with stdin as its standard input and returns its
+	// combined output. Tests put their own in its place.
+	run func(ctx context.Context, stdin string, name string, args ...string) ([]byte, error)
+
+	statusMu sync.Mutex
+	statusAt time.Time
+	status   map[string]any
 }
 
 func NewSetupHandler(cfg *config.Config, db *sqlx.DB) *SetupHandler {
-	return &SetupHandler{cfg: cfg, db: db}
+	return &SetupHandler{cfg: cfg, db: db, run: runProgram}
+}
+
+func runProgram(ctx context.Context, stdin string, name string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
+	return cmd.CombinedOutput()
+}
+
+// output runs a program for what it prints.
+func (h *SetupHandler) output(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return h.run(ctx, "", name, args...)
 }
 
 // RequireSetupMode is middleware that blocks requests unless setup mode is active.
@@ -45,13 +75,28 @@ func (h *SetupHandler) RequireSetupMode(next http.Handler) http.Handler {
 // Status returns the current setup state, including which network interfaces
 // are present and their connectivity status.
 func (h *SetupHandler) Status(w http.ResponseWriter, r *http.Request) {
-	// Status is polled by the captive portal every few seconds — a hung nmcli
-	// would stack up goroutines and eventually exhaust the worker pool.
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	// One look at a time, reused for a moment: however often the portal or
+	// anyone else on the setup network asks, nmcli is not started more often
+	// than that.
+	h.statusMu.Lock()
+	defer h.statusMu.Unlock()
+	if h.status == nil || time.Since(h.statusAt) > statusMaxAge {
+		h.status = h.networkStatus()
+		h.statusAt = time.Now()
+	}
+	pagination.WriteJSON(w, http.StatusOK, h.status)
+}
+
+// networkStatus asks NetworkManager which interfaces there are and whether
+// they are connected.
+func (h *SetupHandler) networkStatus() map[string]any {
+	// A hung nmcli must not hold up everyone waiting for the answer. The
+	// answer is shared, so it does not end with one caller's request either.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	connected := false
-	out, err := exec.CommandContext(ctx, "nmcli", "-t", "-f", "STATE", "general").Output()
+	out, err := h.output(ctx, "nmcli", "-t", "-f", "STATE", "general")
 	if err == nil {
 		connected = strings.Contains(string(out), "connected")
 	}
@@ -62,7 +107,7 @@ func (h *SetupHandler) Status(w http.ResponseWriter, r *http.Request) {
 	ethernetIP := ""
 	hasWifi := false
 
-	devOut, err := exec.CommandContext(ctx, "nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device", "status").Output()
+	devOut, err := h.output(ctx, "nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device", "status")
 	if err == nil {
 		for _, line := range strings.Split(strings.TrimSpace(string(devOut)), "\n") {
 			parts := strings.SplitN(line, ":", 3)
@@ -75,7 +120,7 @@ func (h *SetupHandler) Status(w http.ResponseWriter, r *http.Request) {
 				hasEthernet = true
 				if state == "connected" {
 					ethernetUp = true
-					ipOut, _ := exec.CommandContext(ctx, "nmcli", "-t", "-f", "IP4.ADDRESS", "device", "show", device).Output()
+					ipOut, _ := h.output(ctx, "nmcli", "-t", "-f", "IP4.ADDRESS", "device", "show", device)
 					for _, l := range strings.Split(string(ipOut), "\n") {
 						if strings.HasPrefix(l, "IP4.ADDRESS") {
 							ethernetIP = strings.TrimPrefix(strings.SplitN(l, ":", 2)[1], "")
@@ -90,7 +135,7 @@ func (h *SetupHandler) Status(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	pagination.WriteJSON(w, http.StatusOK, map[string]any{
+	return map[string]any{
 		"setup_mode":     h.cfg.IsSetupMode(),
 		"connected":      connected,
 		"wifi_connected": connected, // backward compat
@@ -98,7 +143,7 @@ func (h *SetupHandler) Status(w http.ResponseWriter, r *http.Request) {
 		"ethernet_up":    ethernetUp,
 		"ethernet_ip":    ethernetIP,
 		"has_wifi":       hasWifi,
-	})
+	}
 }
 
 type wifiNetwork struct {
@@ -115,9 +160,9 @@ func (h *SetupHandler) WifiScan(w http.ResponseWriter, r *http.Request) {
 	defer scanCancel()
 
 	// Trigger a fresh scan first (ignore errors, scan may already be in progress)
-	exec.CommandContext(scanCtx, "nmcli", "dev", "wifi", "rescan").Run()
+	h.output(scanCtx, "nmcli", "dev", "wifi", "rescan")
 
-	out, err := exec.CommandContext(scanCtx, "nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY", "dev", "wifi", "list").Output()
+	out, err := h.output(scanCtx, "nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY", "dev", "wifi", "list")
 	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to scan Wi-Fi networks")
 		return
@@ -169,21 +214,33 @@ func (h *SetupHandler) WifiConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Call the setup-wifi script with sudo. Trailing args are optional static config.
-	args := []string{"/usr/local/bin/babytracker-setup-wifi.sh", req.SSID, req.Password}
+	if problem := checkNetworkInput(req.SSID, req.Password, req.Address, req.Gateway, req.DNS); problem != "" {
+		pagination.WriteError(w, http.StatusBadRequest, problem)
+		return
+	}
+
+	// Call the setup-wifi script with sudo. Trailing args are optional static
+	// config. The password goes to the script's standard input: arguments
+	// are in the process list and in sudo's log for everyone on the device
+	// to read. "-" in its place tells the script to read it from there.
+	passwordArg, stdin := "", ""
+	if req.Password != "" {
+		passwordArg, stdin = "-", req.Password+"\n"
+	}
+	args := []string{"/usr/local/bin/babytracker-setup-wifi.sh", req.SSID, passwordArg}
 	if req.Address != "" && req.Gateway != "" {
 		args = append(args, req.Address, req.Gateway, req.DNS)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), setupScriptTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sudo", args...)
-	output, err := cmd.CombinedOutput()
+	output, err := h.run(ctx, stdin, "sudo", args...)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			pagination.WriteError(w, http.StatusGatewayTimeout, "wifi setup timed out")
 			return
 		}
-		pagination.WriteError(w, http.StatusInternalServerError, "failed to connect: "+string(output))
+		slog.Error("wifi setup failed", "error", err, "output", string(output))
+		pagination.WriteError(w, http.StatusInternalServerError, "failed to connect: check the network name and password")
 		return
 	}
 
@@ -212,10 +269,18 @@ func (h *SetupHandler) EthernetSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Mode != "dhcp" && req.Mode != "static" {
+		pagination.WriteError(w, http.StatusBadRequest, "mode must be dhcp or static")
+		return
+	}
 	args := []string{"/usr/local/bin/babytracker-setup-ethernet.sh", req.Mode}
 	if req.Mode == "static" {
 		if req.Address == "" || req.Gateway == "" {
 			pagination.WriteError(w, http.StatusBadRequest, "address and gateway required for static")
+			return
+		}
+		if problem := checkNetworkInput("", "", req.Address, req.Gateway, req.DNS); problem != "" {
+			pagination.WriteError(w, http.StatusBadRequest, problem)
 			return
 		}
 		args = append(args, req.Address, req.Gateway, req.DNS)
@@ -223,14 +288,14 @@ func (h *SetupHandler) EthernetSetup(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), setupScriptTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sudo", args...)
-	output, err := cmd.CombinedOutput()
+	output, err := h.run(ctx, "", "sudo", args...)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			pagination.WriteError(w, http.StatusGatewayTimeout, "ethernet setup timed out")
 			return
 		}
-		pagination.WriteError(w, http.StatusInternalServerError, "ethernet setup failed: "+string(output))
+		slog.Error("ethernet setup failed", "error", err, "output", string(output))
+		pagination.WriteError(w, http.StatusInternalServerError, "ethernet setup failed")
 		return
 	}
 
@@ -240,6 +305,41 @@ func (h *SetupHandler) EthernetSetup(w http.ResponseWriter, r *http.Request) {
 		"ip":       detectLANIP(),
 		"hostname": detectHostname(),
 	})
+}
+
+// checkNetworkInput returns what is wrong with the values a setup request
+// hands to the scripts that run as root, or "". Anyone on the setup network
+// can send them, so they are what they claim to be before they get there:
+// names without control characters, addresses that parse.
+func checkNetworkInput(ssid, password, address, gateway, dns string) string {
+	if len(ssid) > 32 || hasControl(ssid) {
+		return "ssid must be at most 32 bytes of printable characters"
+	}
+	if len(password) > 64 || hasControl(password) {
+		return "password must be at most 64 printable characters"
+	}
+	if address == "" && gateway == "" {
+		return "" // DHCP: the DNS servers are not used either
+	}
+	if _, err := netip.ParsePrefix(address); err != nil {
+		return "address must be an IP address with a prefix length, like 192.168.1.50/24"
+	}
+	if _, err := netip.ParseAddr(gateway); err != nil {
+		return "gateway must be an IP address"
+	}
+	for _, server := range strings.Split(dns, ",") {
+		if server = strings.TrimSpace(server); server == "" {
+			continue
+		}
+		if _, err := netip.ParseAddr(server); err != nil {
+			return "dns must be IP addresses separated by commas"
+		}
+	}
+	return ""
+}
+
+func hasControl(s string) bool {
+	return strings.ContainsFunc(s, unicode.IsControl)
 }
 
 // detectLANIP returns the first non-loopback, non-wireless IPv4 address.

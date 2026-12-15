@@ -127,10 +127,10 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 
 	// Setup endpoints (public during setup mode, blocked otherwise)
 	setupH := handlers.NewSetupHandler(cfg, db)
-	r.Get("/api/setup/status", setupH.Status)
 	r.Group(func(r chi.Router) {
 		r.Use(setupH.RequireSetupMode)
 		r.Use(smallBody)
+		r.Get("/api/setup/status", setupH.Status)
 		r.Get("/api/setup/wifi/scan", setupH.WifiScan)
 		r.Post("/api/setup/wifi/connect", setupH.WifiConnect)
 		r.Post("/api/setup/ethernet", setupH.EthernetSetup)
