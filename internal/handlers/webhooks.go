@@ -5,21 +5,39 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jmoiron/sqlx"
 	"github.com/mbentancour/babytracker/internal/middleware"
 	"github.com/mbentancour/babytracker/internal/models"
+	"github.com/mbentancour/babytracker/internal/outbound"
 	"github.com/mbentancour/babytracker/internal/pagination"
 )
 
 type WebhooksHandler struct {
-	db *sqlx.DB
+	db    *sqlx.DB
+	reach outbound.Policy
 }
 
-func NewWebhooksHandler(db *sqlx.DB) *WebhooksHandler {
-	return &WebhooksHandler{db: db}
+// NewWebhooksHandler takes where deliveries may go (config.WebhookReach), to
+// refuse a URL that could never get one.
+func NewWebhooksHandler(db *sqlx.DB, reach outbound.Policy) *WebhooksHandler {
+	return &WebhooksHandler{db: db, reach: reach}
+}
+
+// checkURL returns what is wrong with a webhook's URL, or "". A host name is
+// accepted as it is: where it leads is checked on every delivery.
+func (h *WebhooksHandler) checkURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return "url must be an http:// or https:// address"
+	}
+	if h.reach.CheckHost(u.Hostname()) != nil {
+		return "url points to this server or a link-local address; webhooks are delivered there only if WEBHOOK_ALLOW lists it"
+	}
+	return ""
 }
 
 // ownWebhooksOnly returns the API token a request is limited to the webhooks
@@ -57,6 +75,10 @@ func (h *WebhooksHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.Name == "" || input.URL == "" {
 		pagination.WriteError(w, http.StatusBadRequest, "name and url are required")
+		return
+	}
+	if problem := h.checkURL(input.URL); problem != "" {
+		pagination.WriteError(w, http.StatusBadRequest, problem)
 		return
 	}
 	if len(input.Secret) < 16 {
@@ -115,6 +137,13 @@ func (h *WebhooksHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if len(updates) == 0 {
 		pagination.WriteError(w, http.StatusBadRequest, "no valid fields to update")
 		return
+	}
+	if raw, ok := updates["url"]; ok {
+		target, _ := raw.(string)
+		if problem := h.checkURL(target); problem != "" {
+			pagination.WriteError(w, http.StatusBadRequest, problem)
+			return
+		}
 	}
 	// Enforce minimum secret length if secret is being updated
 	if secret, ok := updates["secret"]; ok {

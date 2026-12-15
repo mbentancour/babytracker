@@ -757,6 +757,8 @@ if not hmac.compare_digest(request.headers["X-Webhook-Signature"], expected):
 
 - Fire-and-forget from the HTTP handler — delivery is asynchronous on a bounded in-process queue.
 - 5 second per-request timeout.
+- `url` must be `http://` or `https://`. Deliveries go to public and private-network addresses. A URL that leads to the server itself (loopback) or to a link-local address is refused when it is saved, or gets no deliveries if a host name leads there, unless `WEBHOOK_ALLOW` lists the address.
+- Redirects are not followed; a `3xx` response counts as a failed delivery.
 - Retries: 3 attempts total on failure, backing off 1s / 5s / 25s.
 - After all retries exhaust, the row's `last_status_code` is updated with the last non-2xx code (or `0` on connection failure) and the event is dropped.
 - If the queue fills up (unusual — 256-slot buffer), events are dropped with a warning log rather than blocking the HTTP handler. The HA integration's polling fallback catches any missed events.

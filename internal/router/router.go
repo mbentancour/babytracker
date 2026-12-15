@@ -58,7 +58,7 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 	medicationsH := handlers.NewMedicationsHandler(db)
 	milestonesH := handlers.NewMilestonesHandler(db)
 	apiTokensH := handlers.NewAPITokensHandler(db)
-	webhooksH := handlers.NewWebhooksHandler(db)
+	webhooksH := handlers.NewWebhooksHandler(db, cfg.WebhookReach())
 	bmiH := handlers.NewBMIHandler(db)
 	exportH := handlers.NewExportHandler(db)
 	galleryH := handlers.NewGalleryHandler(db, cfg)

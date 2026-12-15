@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -825,11 +826,19 @@ func (h *BackupHandler) InspectCert(w http.ResponseWriter, r *http.Request) {
 		pagination.WriteError(w, http.StatusBadRequest, "url is required")
 		return
 	}
+	u, err := url.Parse(req.URL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		pagination.WriteError(w, http.StatusBadRequest, "url must be an https:// address")
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	info, err := storage.FetchServerCert(ctx, req.URL)
 	if err != nil {
-		pagination.WriteError(w, http.StatusBadGateway, err.Error())
+		// How the connection failed tells an open port from a closed one on
+		// whatever host was named, so that goes to the log and not the reply.
+		slog.Warn("certificate inspection failed", "host", u.Host, "error", err)
+		pagination.WriteError(w, http.StatusBadGateway, "could not get a certificate from that address")
 		return
 	}
 	pagination.WriteJSON(w, http.StatusOK, info)
