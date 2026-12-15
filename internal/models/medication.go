@@ -41,8 +41,3 @@ func UpdateMedication(db *sqlx.DB, id int, updates map[string]any) (*Medication,
 	err := db.QueryRowx(query, args...).StructScan(&m)
 	return &m, err
 }
-
-func DeleteMedication(db *sqlx.DB, id int) error {
-	_, err := db.Exec(`DELETE FROM medications WHERE id = $1`, id)
-	return err
-}

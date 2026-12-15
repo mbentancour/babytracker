@@ -42,8 +42,3 @@ func UpdateMilestone(db *sqlx.DB, id int, updates map[string]any) (*Milestone, e
 	err := db.QueryRowx(query, args...).StructScan(&m)
 	return &m, err
 }
-
-func DeleteMilestone(db *sqlx.DB, id int) error {
-	_, err := db.Exec(`DELETE FROM milestones WHERE id = $1`, id)
-	return err
-}

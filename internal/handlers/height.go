@@ -89,7 +89,6 @@ func (h *HeightHandler) Update(w http.ResponseWriter, r *http.Request) {
 		"date":   "date",
 		"height": "height",
 		"notes":  "notes",
-		"photo":  "photo",
 	}
 	updates := filterAllowed(body, allowed)
 	if len(updates) == 0 {

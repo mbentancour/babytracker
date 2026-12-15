@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { api, getAccessToken, refreshAccessToken } from "../api";
 import { getMockData } from "../utils/mockData";
 import { localInputToUTC } from "../utils/datetime";
+import { photoUrl } from "../utils/photoUrl";
 
 function toLocalISODate(date) {
   const pad = (n) => String(n).padStart(2, "0");
@@ -23,7 +24,7 @@ function fixChildPicture(c) {
     } catch {
       // Assume it's a filename, build the API path
       if (c.picture && !c.picture.startsWith("http")) {
-        c.picture = `./api/media/photos/${c.picture}?size=thumb&v=${cb}`;
+        c.picture = `${photoUrl(c.picture, "thumb")}&v=${cb}`;
       }
     }
   }

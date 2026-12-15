@@ -38,12 +38,19 @@ func getThumbMutex(key string) *sync.Mutex {
 	return m.(*sync.Mutex)
 }
 
+// thumbnailDir is the cache directory inside the photos directory. Hidden, so
+// it stays out of the gallery's scan and cannot be asked for by name.
+const thumbnailDir = ".thumbs"
+
+// thumbnailName returns the file name of a photo's cached thumbnails.
+// Always JPEG output for thumbs (smaller, sufficient quality).
+func thumbnailName(filename string) string {
+	return strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename)) + ".jpg"
+}
+
 // thumbnailPath returns where the cached thumbnail for srcPath at the given size lives.
-// Hidden directory under photos dir keeps thumbs out of the gallery filesystem scan.
 func thumbnailPath(photosDir, filename, sizeName string) string {
-	// Always JPEG output for thumbs (smaller, sufficient quality)
-	base := strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename))
-	return filepath.Join(photosDir, ".thumbs", sizeName, base+".jpg")
+	return filepath.Join(photosDir, thumbnailDir, sizeName, thumbnailName(filename))
 }
 
 // generateThumbnail creates a JPEG at dstPath sized to fit within maxDim on the longest edge.

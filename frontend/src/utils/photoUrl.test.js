@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { fullscreenPhotoUrl } from "./photoUrl";
+import { fullscreenPhotoUrl, photoUrl } from "./photoUrl";
 
 function mockScreen(width, height, dpr = 1) {
   vi.stubGlobal("screen", { width, height });
@@ -56,5 +56,20 @@ describe("fullscreenPhotoUrl", () => {
   it("treats an unknown quality value as auto", () => {
     mockScreen(1920, 1080);
     expect(fullscreenPhotoUrl("a.jpg", "bogus")).toBe("./api/media/photos/a.jpg?size=large");
+  });
+});
+
+describe("photoUrl", () => {
+  it("builds the URL of the original or of a rendition", () => {
+    expect(photoUrl("a.jpg")).toBe("./api/media/photos/a.jpg");
+    expect(photoUrl("a.jpg", "thumb")).toBe("./api/media/photos/a.jpg?size=thumb");
+  });
+
+  it("escapes the file name", () => {
+    expect(photoUrl("my photo (1).jpg", "thumb")).toBe("./api/media/photos/my%20photo%20(1).jpg?size=thumb");
+    expect(photoUrl("a#b?c=d&e.jpg")).toBe("./api/media/photos/a%23b%3Fc%3Dd%26e.jpg");
+    expect(photoUrl("../../users/")).toBe("./api/media/photos/..%2F..%2Fusers%2F");
+    mockScreen(800, 480);
+    expect(fullscreenPhotoUrl("x.jpg?size=thumb#")).toBe("./api/media/photos/x.jpg%3Fsize%3Dthumb%23?size=medium");
   });
 });

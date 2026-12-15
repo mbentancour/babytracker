@@ -95,7 +95,6 @@ func (h *MilestonesHandler) Update(w http.ResponseWriter, r *http.Request) {
 		"title":       "title",
 		"category":    "category",
 		"description": "description",
-		"photo":       "photo",
 	}
 	updates := filterAllowed(body, allowed)
 	if len(updates) == 0 {
@@ -109,20 +108,4 @@ func (h *MilestonesHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pagination.WriteJSON(w, http.StatusOK, result)
-}
-
-func (h *MilestonesHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(chi.URLParam(r, "id"))
-	if err != nil {
-		pagination.WriteError(w, http.StatusBadRequest, "invalid id")
-		return
-	}
-	if !ensureWritable(w, r, h.db, "milestones", id) {
-		return
-	}
-	if err := models.DeleteMilestone(h.db, id); err != nil {
-		pagination.WriteError(w, http.StatusInternalServerError, "failed to delete milestone")
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }

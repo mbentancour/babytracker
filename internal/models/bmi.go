@@ -37,8 +37,3 @@ func UpdateBMI(db *sqlx.DB, id int, updates map[string]any) (*BMI, error) {
 	err := db.QueryRowx(query, args...).StructScan(&b)
 	return &b, err
 }
-
-func DeleteBMI(db *sqlx.DB, id int) error {
-	_, err := db.Exec(`DELETE FROM bmi WHERE id = $1`, id)
-	return err
-}

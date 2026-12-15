@@ -89,7 +89,6 @@ func (h *WeightHandler) Update(w http.ResponseWriter, r *http.Request) {
 		"date":   "date",
 		"weight": "weight",
 		"notes":  "notes",
-		"photo":  "photo",
 	}
 	updates := filterAllowed(body, allowed)
 	if len(updates) == 0 {

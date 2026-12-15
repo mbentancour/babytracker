@@ -35,8 +35,9 @@ func serveReq(t *testing.T, h *MediaHandler, userID int, filename string) *httpt
 
 // TestServePhotoOwnership is the regression guard for the photo IDOR fix: a
 // caregiver may fetch only photos belonging to children they can access;
-// admins see all; untracked/shared files stay visible to any authenticated
-// user with child access.
+// admins see all; shared files stay visible to anyone who can see a gallery;
+// a file the application stored and that no longer belongs to anyone is for
+// admins only.
 func TestServePhotoOwnership(t *testing.T) {
 	db := setupDB(t)
 
@@ -53,17 +54,21 @@ func TestServePhotoOwnership(t *testing.T) {
 	childA := mkChild(t, db, "Aria")
 	childB := mkChild(t, db, "Bo")
 	role := mkRole(t, db, "caregiver")
+	grantPerm(t, db, role, "feeding", "write")
+	grantPerm(t, db, role, "photo", "read")
 	caregiver := mkUser(t, db, "caregiver", false)
 	grantChild(t, db, caregiver, childA, role)
 	admin := mkUser(t, db, "admin", true)
 
-	// child B has a feeding photo; child A has one; plus an untracked "shared" file.
+	// child B has a feeding photo; child A has one; plus an untracked "shared"
+	// file and one left behind by an entry that is gone.
 	photoA := "feedings-100.jpg"
 	photoB := "feedings-200.jpg"
 	shared := "orphan-file.jpg"
+	leftover := "feedings-300.jpg"
 	mkFeedingPhoto(t, db, childA, photoA)
 	mkFeedingPhoto(t, db, childB, photoB)
-	for _, name := range []string{photoA, photoB, shared} {
+	for _, name := range []string{photoA, photoB, shared, leftover} {
 		if err := os.WriteFile(filepath.Join(realDir, name), []byte("\xff\xd8\xff jpeg-ish"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -79,7 +84,9 @@ func TestServePhotoOwnership(t *testing.T) {
 		{"caregiver allowed own child's photo", caregiver, photoA, http.StatusOK},
 		{"admin allowed any photo", admin, photoB, http.StatusOK},
 		{"untracked shared photo visible to caregiver", caregiver, shared, http.StatusOK},
-		{"missing file is 404", caregiver, "feedings-999.jpg", http.StatusNotFound},
+		{"caregiver blocked from a photo that lost its owner", caregiver, leftover, http.StatusForbidden},
+		{"admin allowed a photo that lost its owner", admin, leftover, http.StatusOK},
+		{"missing file is 404", caregiver, "missing.jpg", http.StatusNotFound},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

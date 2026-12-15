@@ -102,7 +102,6 @@ func (h *TummyTimesHandler) Update(w http.ResponseWriter, r *http.Request) {
 		"end":            "end_time",
 		"milestone":      "milestone",
 		"notes":          "notes",
-		"photo":          "photo",
 		"paused_seconds": "paused_seconds",
 	}
 	updates := filterAllowed(body, allowed)

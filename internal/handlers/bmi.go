@@ -89,7 +89,6 @@ func (h *BMIHandler) Update(w http.ResponseWriter, r *http.Request) {
 		"date":  "date",
 		"bmi":   "bmi",
 		"notes": "notes",
-		"photo": "photo",
 	}
 	updates := filterAllowed(body, allowed)
 	if len(updates) == 0 {
@@ -103,20 +102,4 @@ func (h *BMIHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pagination.WriteJSON(w, http.StatusOK, result)
-}
-
-func (h *BMIHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(chi.URLParam(r, "id"))
-	if err != nil {
-		pagination.WriteError(w, http.StatusBadRequest, "invalid id")
-		return
-	}
-	if !ensureWritable(w, r, h.db, "bmi", id) {
-		return
-	}
-	if err := models.DeleteBMI(h.db, id); err != nil {
-		pagination.WriteError(w, http.StatusInternalServerError, "failed to delete bmi")
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }

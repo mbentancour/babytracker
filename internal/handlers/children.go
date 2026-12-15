@@ -75,6 +75,8 @@ func (h *ChildrenHandler) Create(w http.ResponseWriter, r *http.Request) {
 		pagination.WriteError(w, http.StatusBadRequest, "birth_date is required")
 		return
 	}
+	// The picture is set by uploading one, never by naming a file.
+	child.Picture = ""
 
 	if err := models.CreateChild(h.db, &child); err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to create child")
@@ -100,7 +102,6 @@ func (h *ChildrenHandler) Update(w http.ResponseWriter, r *http.Request) {
 		"first_name": "first_name",
 		"last_name":  "last_name",
 		"birth_date": "birth_date",
-		"picture":    "picture",
 		"sex":        "sex",
 	}
 

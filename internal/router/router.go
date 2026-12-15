@@ -226,7 +226,7 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 		r.Get("/api/head-circumference/", headCircH.List)
 		r.Post("/api/head-circumference/", headCircH.Create)
 		r.Patch("/api/head-circumference/{id}/", headCircH.Update)
-		r.Delete("/api/head-circumference/{id}/", headCircH.Delete)
+		r.Delete("/api/head-circumference/{id}/", deleteH.DeleteHeadCircumference())
 
 		// Tags
 		r.Get("/api/tags/", tagsH.List)
@@ -243,19 +243,19 @@ func New(db *sqlx.DB, cfg *config.Config) *chi.Mux {
 		r.Get("/api/medications/", medicationsH.List)
 		r.Post("/api/medications/", medicationsH.Create)
 		r.Patch("/api/medications/{id}/", medicationsH.Update)
-		r.Delete("/api/medications/{id}/", medicationsH.Delete)
+		r.Delete("/api/medications/{id}/", deleteH.DeleteMedication())
 
 		// Milestones
 		r.Get("/api/milestones/", milestonesH.List)
 		r.Post("/api/milestones/", milestonesH.Create)
 		r.Patch("/api/milestones/{id}/", milestonesH.Update)
-		r.Delete("/api/milestones/{id}/", milestonesH.Delete)
+		r.Delete("/api/milestones/{id}/", deleteH.DeleteMilestone())
 
 		// BMI
 		r.Get("/api/bmi/", bmiH.List)
 		r.Post("/api/bmi/", bmiH.Create)
 		r.Patch("/api/bmi/{id}/", bmiH.Update)
-		r.Delete("/api/bmi/{id}/", bmiH.Delete)
+		r.Delete("/api/bmi/{id}/", deleteH.DeleteBMI())
 
 		// API tokens (for external integrations)
 		r.Get("/api/tokens/", apiTokensH.List)
