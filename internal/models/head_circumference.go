@@ -37,8 +37,3 @@ func UpdateHeadCircumference(db *sqlx.DB, id int, updates map[string]any) (*Head
 	err := db.QueryRowx(query, args...).StructScan(&h)
 	return &h, err
 }
-
-func DeleteHeadCircumference(db *sqlx.DB, id int) error {
-	_, err := db.Exec(`DELETE FROM head_circumference WHERE id = $1`, id)
-	return err
-}

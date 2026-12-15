@@ -113,7 +113,6 @@ func (h *PumpingHandler) Update(w http.ResponseWriter, r *http.Request) {
 		"start":  "start_time",
 		"end":    "end_time",
 		"amount": "amount",
-		"photo":  "photo",
 	}
 	updates := filterAllowed(body, allowed)
 	refused, err := pumpingSideUpdates(h.db, id, body, updates)

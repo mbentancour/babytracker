@@ -4,6 +4,7 @@ import Modal, { FormField, FormInput, FormSelect, FormButton, FormDeleteButton }
 import PhotoPicker from "../PhotoPicker";
 import { colors } from "../../utils/colors";
 import { useI18n } from "../../utils/i18n";
+import { photoUrl } from "../../utils/photoUrl";
 
 function toLocalDate(date) {
   const d = new Date(date);
@@ -147,7 +148,7 @@ export default function EditChildForm({ child, onDone, onClose, onDelete, onAddB
                     onMouseOut={(e) => e.currentTarget.style.borderColor = "var(--border)"}
                   >
                     <img
-                      src={`./api/media/photos/${p.photo}?size=thumb`}
+                      src={photoUrl(p.photo, "thumb")}
                       alt={p.label}
                       loading="lazy"
                       style={{ width: "100%", height: 70, objectFit: "cover", display: "block" }}

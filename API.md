@@ -309,7 +309,9 @@ GET    /api/children/          List children
 POST   /api/children/          Create child (admin only)
 PATCH  /api/children/{id}/     Update child (admin only)
 DELETE /api/children/{id}/     Delete child (admin only)
-POST   /api/children/{id}/photo  Upload child photo
+POST   /api/children/{id}/photo  Upload the child's picture (admin only)
+PUT    /api/children/{id}/photo  Use a photo already in the gallery: {"filename": "..."} (admin only)
+DELETE /api/children/{id}/photo  Remove the child's picture (admin only)
 ```
 
 Body (create/update):
@@ -318,13 +320,13 @@ Body (create/update):
   "first_name": "Lily",
   "last_name": "",
   "birth_date": "2024-06-01",
-  "sex": "female",
-  "picture": ""
+  "sex": "female"
 }
 ```
 
 Fields:
 - `sex`: `"male"`, `"female"`, or `null`. Required for WHO growth percentile charts. Nullable.
+- `picture` (read-only): file name of the child's picture, set through the photo endpoints above. A picture that gets replaced stays in the child's gallery.
 
 ### Feedings
 
@@ -572,11 +574,15 @@ photos=@photo2.jpg
 
 Date is extracted from EXIF metadata automatically. Falls back to today if no EXIF data.
 
+Uploaded files must be JPEG, PNG, WebP or GIF, judged by their content, and at most 10 MB each (5 MB for entry and child photos). The server picks the stored file name; the response carries it.
+
 ```
 GET    /api/photos/            List standalone photos
 PATCH  /api/photos/{id}/       Update caption/date
-DELETE /api/photos/{id}/       Delete photo and file
+DELETE /api/photos/{id}/       Delete photo
 ```
+
+`DELETE` removes the photo and its file when the caller has `photo: write` on every child it is tagged with (or is an admin). A caller who has it on only some of them takes the photo out of those children's galleries; it stays for the others.
 
 ### Entry photos
 
@@ -595,12 +601,16 @@ Remove a photo from an entry:
 DELETE /api/{entity_type}/{id}/photo
 ```
 
+The `photo` field of an entry is read-only in create and update bodies.
+
 ### Photo gallery
 
 Returns all photos (standalone + entry photos) for a child:
 ```
 GET /api/gallery/?child=1
 ```
+
+Tagging is `POST /api/gallery/tag`, described under Photo Gallery further down.
 
 ### Serving photos
 
@@ -610,7 +620,18 @@ GET /api/media/photos/{filename}?size=thumb
 GET /api/media/photos/{filename}?size=medium
 ```
 
-Requires authentication via refresh token cookie or Authorization header.
+Requires authentication via refresh token cookie or Authorization header. `{filename}` is the URL-encoded name of an image file in the photos directory; files in subdirectories are not served.
+
+Who can fetch a photo (admins can fetch all):
+
+| Photo | Needs |
+|---|---|
+| Attached to an entry | The entry's feature, or `photo`, on the entry's child |
+| A child's picture | Any role on that child |
+| Tagged with children | `photo` on one of them |
+| Not attached to anything (e.g. copied into the photos directory) | `photo` on any child |
+
+A file the app stored itself that is no longer attached to anything is visible to admins only.
 
 The optional `?size=` parameter returns a cached resized JPEG:
 - `thumb` — longest edge 300 px (used by the gallery grid)
@@ -1231,13 +1252,15 @@ Aggregated view of all photos (standalone + entry-attached) for a child:
 GET /api/gallery/?child=1
 ```
 
-Tag a photo with a child:
+Set the children a photo is tagged with:
 ```
 POST /api/gallery/tag
 Content-Type: application/json
 
-{"filename": "photo-abc123.jpg", "child_id": 1}
+{"filename": "photo-1-9f2c4e6a8b0d1f35.jpg", "child_ids": [1, 2]}
 ```
+
+`child_ids` is the complete list the photo should end up with; the response returns the resulting list. Non-admins need `photo: write` on every child they add or remove (other tags are left as they are), and on at least one child the photo already belongs to — unless it is not attached to anything yet.
 
 ---
 

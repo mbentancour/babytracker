@@ -41,6 +41,18 @@ func Ingress(next http.Handler) http.Handler {
 					path = "/" + path
 				}
 				r.URL.Path = path
+				// The router matches on the escaped path when a request
+				// has one, so that loses the prefix as well.
+				if r.URL.RawPath != "" {
+					raw, ok := strings.CutPrefix(r.URL.RawPath, ingressPath)
+					switch {
+					case !ok:
+						raw = ""
+					case raw == "" || raw[0] != '/':
+						raw = "/" + raw
+					}
+					r.URL.RawPath = raw
+				}
 				r.RequestURI = path
 				if r.URL.RawQuery != "" {
 					r.RequestURI = path + "?" + r.URL.RawQuery

@@ -104,7 +104,6 @@ func (h *MedicationsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		"dosage":      "dosage",
 		"dosage_unit": "dosage_unit",
 		"notes":       "notes",
-		"photo":       "photo",
 	}
 	updates := filterAllowed(body, allowed)
 	if len(updates) == 0 {
@@ -118,20 +117,4 @@ func (h *MedicationsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pagination.WriteJSON(w, http.StatusOK, result)
-}
-
-func (h *MedicationsHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(chi.URLParam(r, "id"))
-	if err != nil {
-		pagination.WriteError(w, http.StatusBadRequest, "invalid id")
-		return
-	}
-	if !ensureWritable(w, r, h.db, "medications", id) {
-		return
-	}
-	if err := models.DeleteMedication(h.db, id); err != nil {
-		pagination.WriteError(w, http.StatusInternalServerError, "failed to delete medication")
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }

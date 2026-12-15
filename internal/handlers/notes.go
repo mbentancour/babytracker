@@ -93,8 +93,7 @@ func (h *NotesHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	allowed := map[string]string{
 		"time": "time",
-		"note":  "note",
-		"photo": "photo",
+		"note": "note",
 	}
 	updates := filterAllowed(body, allowed)
 	if len(updates) == 0 {

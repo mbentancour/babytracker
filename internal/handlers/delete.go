@@ -3,8 +3,6 @@ package handlers
 import (
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
@@ -24,13 +22,7 @@ func NewGenericDeleteHandler(db *sqlx.DB, cfg *config.Config) *GenericDeleteHand
 }
 
 func (h *GenericDeleteHandler) deleteEntity(table string) http.HandlerFunc {
-	// Tables that have a "photo" column
-	hasPhoto := map[string]bool{
-		"feedings": true, "sleep": true, "changes": true, "tummy_times": true,
-		"temperature": true, "weight": true, "height": true, "head_circumference": true,
-		"pumping": true, "medications": true, "milestones": true, "notes": true, "bmi": true,
-	}
-	// Children use "picture" column instead
+	hasPhoto := models.HasPhotoColumn(table)
 	isChild := table == "children"
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -50,25 +42,26 @@ func (h *GenericDeleteHandler) deleteEntity(table string) http.HandlerFunc {
 			}
 		}
 
-		// Clean up photo file before deleting the record
-		if hasPhoto[table] {
-			var photo string
-			h.db.Get(&photo, fmt.Sprintf("SELECT photo FROM %s WHERE id = $1", table), id)
-			if photo != "" {
-				os.Remove(filepath.Join(h.cfg.PhotosDir(), photo))
-			}
-		}
+		// The photo files the record leaves behind. They are removed once
+		// the record is gone, and only if nothing else still uses them: a
+		// file left behind without an owner would be nobody's to manage.
+		var photos []string
 		if isChild {
-			var picture string
-			h.db.Get(&picture, `SELECT picture FROM children WHERE id = $1`, id)
-			if picture != "" {
-				os.Remove(filepath.Join(h.cfg.PhotosDir(), picture))
+			photos, err = models.DeleteChild(h.db, id)
+		} else {
+			if hasPhoto {
+				var photo string
+				h.db.Get(&photo, fmt.Sprintf("SELECT COALESCE(photo, '') FROM %s WHERE id = $1", table), id)
+				photos = []string{photo}
 			}
+			err = models.DeleteEntity(h.db, table, id)
 		}
-
-		if err := models.DeleteEntity(h.db, table, id); err != nil {
+		if err != nil {
 			pagination.WriteError(w, http.StatusInternalServerError, "failed to delete")
 			return
+		}
+		for _, photo := range photos {
+			discardPhoto(h.db, h.cfg.PhotosDir(), photo, false)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -85,3 +78,10 @@ func (h *GenericDeleteHandler) DeletePumping() http.HandlerFunc     { return h.d
 func (h *GenericDeleteHandler) DeleteMilkWaste() http.HandlerFunc   { return h.deleteEntity("milk_waste") }
 func (h *GenericDeleteHandler) DeleteNote() http.HandlerFunc        { return h.deleteEntity("notes") }
 func (h *GenericDeleteHandler) DeleteChild() http.HandlerFunc       { return h.deleteEntity("children") }
+
+func (h *GenericDeleteHandler) DeleteBMI() http.HandlerFunc        { return h.deleteEntity("bmi") }
+func (h *GenericDeleteHandler) DeleteMedication() http.HandlerFunc { return h.deleteEntity("medications") }
+func (h *GenericDeleteHandler) DeleteMilestone() http.HandlerFunc  { return h.deleteEntity("milestones") }
+func (h *GenericDeleteHandler) DeleteHeadCircumference() http.HandlerFunc {
+	return h.deleteEntity("head_circumference")
+}

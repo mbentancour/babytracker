@@ -57,3 +57,28 @@ func TestIngressNoOpWhenPrefixAbsent(t *testing.T) {
 		t.Fatalf("clean path mangled: %q", path)
 	}
 }
+
+// A request whose path carries percent-escapes keeps an escaped copy of it,
+// and the router matches on that copy: it has to lose the prefix as well.
+func TestIngressStripsPrefixFromEscapedPath(t *testing.T) {
+	orig := inHAIngress
+	inHAIngress = true
+	defer func() { inHAIngress = orig }()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/hassio_ingress/tok/api/media/photos/a%20(1).jpg", nil)
+	req.Header.Set("X-Ingress-Path", "/api/hassio_ingress/tok")
+	if req.URL.RawPath == "" {
+		t.Fatal("test request has no escaped path")
+	}
+	var path, raw string
+	Ingress(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path, raw = r.URL.Path, r.URL.RawPath
+	})).ServeHTTP(httptest.NewRecorder(), req)
+
+	if path != "/api/media/photos/a (1).jpg" {
+		t.Fatalf("path: got %q", path)
+	}
+	if raw != "/api/media/photos/a%20(1).jpg" {
+		t.Fatalf("escaped path: got %q", raw)
+	}
+}

@@ -4,7 +4,7 @@ import { api } from "../api";
 import { Icons } from "../components/Icons";
 import { useI18n } from "../utils/i18n";
 import { usePreferences } from "../utils/preferences";
-import { fullscreenPhotoUrl } from "../utils/photoUrl";
+import { fullscreenPhotoUrl, photoUrl } from "../utils/photoUrl";
 
 // i18n keys, not labels — resolved through typeLabel() at render time.
 const TYPE_LABEL_KEYS = {
@@ -313,7 +313,7 @@ export default function GalleryTab({ childId, children = [], canWrite = false })
                     </button>
                   )}
                   <img
-                    src={`./api/media/photos/${item.photo}?size=thumb`}
+                    src={photoUrl(item.photo, "thumb")}
                     alt={item.label}
                     loading="lazy"
                     onClick={() => setLightboxIndex(flatItems.indexOf(item))}

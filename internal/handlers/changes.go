@@ -102,7 +102,6 @@ func (h *ChangesHandler) Update(w http.ResponseWriter, r *http.Request) {
 		"color":  "color",
 		"amount": "amount",
 		"notes":  "notes",
-		"photo":  "photo",
 	}
 	updates := filterAllowed(body, allowed)
 	if len(updates) == 0 {

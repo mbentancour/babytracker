@@ -1,0 +1,13 @@
+ALTER TABLE bmi DROP CONSTRAINT IF EXISTS bmi_photo_file_name;
+ALTER TABLE changes DROP CONSTRAINT IF EXISTS changes_photo_file_name;
+ALTER TABLE feedings DROP CONSTRAINT IF EXISTS feedings_photo_file_name;
+ALTER TABLE head_circumference DROP CONSTRAINT IF EXISTS head_circumference_photo_file_name;
+ALTER TABLE height DROP CONSTRAINT IF EXISTS height_photo_file_name;
+ALTER TABLE medications DROP CONSTRAINT IF EXISTS medications_photo_file_name;
+ALTER TABLE milestones DROP CONSTRAINT IF EXISTS milestones_photo_file_name;
+ALTER TABLE notes DROP CONSTRAINT IF EXISTS notes_photo_file_name;
+ALTER TABLE pumping DROP CONSTRAINT IF EXISTS pumping_photo_file_name;
+ALTER TABLE sleep DROP CONSTRAINT IF EXISTS sleep_photo_file_name;
+ALTER TABLE temperature DROP CONSTRAINT IF EXISTS temperature_photo_file_name;
+ALTER TABLE tummy_times DROP CONSTRAINT IF EXISTS tummy_times_photo_file_name;
+ALTER TABLE weight DROP CONSTRAINT IF EXISTS weight_photo_file_name;

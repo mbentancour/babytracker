@@ -127,7 +127,6 @@ func (h *FeedingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		"method":         "method",
 		"amount":         "amount",
 		"notes":          "notes",
-		"photo":          "photo",
 		"paused_seconds": "paused_seconds",
 		"left_seconds":   "left_seconds",
 		"right_seconds":  "right_seconds",

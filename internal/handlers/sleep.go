@@ -102,7 +102,6 @@ func (h *SleepHandler) Update(w http.ResponseWriter, r *http.Request) {
 		"end":            "end_time",
 		"nap":            "nap",
 		"notes":          "notes",
-		"photo":          "photo",
 		"paused_seconds": "paused_seconds",
 	}
 	updates := filterAllowed(body, allowed)

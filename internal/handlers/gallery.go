@@ -2,12 +2,11 @@ package handlers
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
-	"strings"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/mbentancour/babytracker/internal/config"
@@ -15,10 +14,6 @@ import (
 	"github.com/mbentancour/babytracker/internal/models"
 	"github.com/mbentancour/babytracker/internal/pagination"
 )
-
-var imageExts = map[string]bool{
-	".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true,
-}
 
 type GalleryHandler struct {
 	db  *sqlx.DB
@@ -62,7 +57,12 @@ func (h *GalleryHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	// Verify the user has access to this child
 	userID := middleware.GetUserID(r.Context())
-	if models.CheckAccess(h.db, userID, childID, "photo") == "none" {
+	perms, err := models.LoadPermissions(h.db, userID)
+	if err != nil {
+		pagination.WriteError(w, http.StatusInternalServerError, "access check failed")
+		return
+	}
+	if perms.Level(childID, "photo") == "none" {
 		pagination.WriteError(w, http.StatusForbidden, "access denied")
 		return
 	}
@@ -147,22 +147,12 @@ func (h *GalleryHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	// Scan PhotosDir for files not tracked in any database table.
 	// These are also "shared" photos — visible to all children until tagged.
-	var allTrackedFiles []string
-	for _, table := range []string{"feedings", "sleep", "changes", "tummy_times", "temperature", "weight", "height", "head_circumference", "pumping", "medications", "milestones", "notes", "bmi"} {
-		var files []string
-		h.db.Select(&files, "SELECT photo FROM "+table+" WHERE photo != ''")
-		allTrackedFiles = append(allTrackedFiles, files...)
-	}
-	var photoFiles []string
-	h.db.Select(&photoFiles, "SELECT filename FROM photos")
-	allTrackedFiles = append(allTrackedFiles, photoFiles...)
-	var profileFiles []string
-	h.db.Select(&profileFiles, "SELECT picture FROM children WHERE picture != ''")
-	allTrackedFiles = append(allTrackedFiles, profileFiles...)
-
-	tracked := make(map[string]bool, len(allTrackedFiles))
-	for _, f := range allTrackedFiles {
-		tracked[f] = true
+	// Fail closed: with an incomplete list of tracked files, another child's
+	// photo would be taken for an untracked one.
+	tracked, err := models.TrackedPhotoFiles(h.db)
+	if err != nil {
+		pagination.WriteError(w, http.StatusInternalServerError, "failed to load gallery")
+		return
 	}
 
 	// Build a map of photo_filename -> tagged child IDs
@@ -171,7 +161,10 @@ func (h *GalleryHandler) List(w http.ResponseWriter, r *http.Request) {
 		ChildID  int    `db:"child_id"`
 	}
 	var tags []photoTag
-	h.db.Select(&tags, "SELECT photo_filename, child_id FROM photo_children")
+	if err := h.db.Select(&tags, "SELECT photo_filename, child_id FROM photo_children"); err != nil {
+		pagination.WriteError(w, http.StatusInternalServerError, "failed to load gallery")
+		return
+	}
 	tagMap := make(map[string][]int)
 	for _, t := range tags {
 		tagMap[t.Filename] = append(tagMap[t.Filename], t.ChildID)
@@ -180,11 +173,7 @@ func (h *GalleryHandler) List(w http.ResponseWriter, r *http.Request) {
 	photosDir := h.cfg.PhotosDir()
 	if entries, err := os.ReadDir(photosDir); err == nil {
 		for _, entry := range entries {
-			if entry.IsDir() {
-				continue
-			}
-			ext := strings.ToLower(filepath.Ext(entry.Name()))
-			if !imageExts[ext] {
+			if entry.IsDir() || !isPhotoName(entry.Name()) {
 				continue
 			}
 			if tracked[entry.Name()] {
@@ -207,6 +196,10 @@ func (h *GalleryHandler) List(w http.ResponseWriter, r *http.Request) {
 				if !found {
 					continue
 				}
+			} else if !perms.Admin && !(&models.PhotoFile{Name: entry.Name()}).Shared() {
+				// A file the application stored for someone and that has
+				// lost its owner: for an admin to sort out, not shared.
+				continue
 			}
 			entityType := "shared"
 			if len(taggedChildren) > 0 {
@@ -237,8 +230,12 @@ func (h *GalleryHandler) List(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// TagPhoto adds or removes child tags on a photo.
+// TagPhoto sets which children a photo is tagged with.
 // POST /api/gallery/tag
+//
+// child_ids is the wanted set of tags. Tags are only added for, and removed
+// from, children whose gallery the caller may write to; the photo's other
+// tags stay as they are.
 func (h *GalleryHandler) TagPhoto(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Filename string `json:"filename"`
@@ -252,84 +249,87 @@ func (h *GalleryHandler) TagPhoto(w http.ResponseWriter, r *http.Request) {
 		pagination.WriteError(w, http.StatusBadRequest, "filename is required")
 		return
 	}
-
-	cleaned := filepath.Clean(req.Filename)
-	if strings.Contains(cleaned, "..") || strings.Contains(cleaned, "/") {
+	if !isPhotoName(req.Filename) {
 		pagination.WriteError(w, http.StatusBadRequest, "invalid filename")
 		return
 	}
 
 	// Verify file exists
-	if _, err := os.Stat(filepath.Join(h.cfg.PhotosDir(), cleaned)); os.IsNotExist(err) {
+	if info, err := os.Stat(filepath.Join(h.cfg.PhotosDir(), req.Filename)); err != nil || !info.Mode().IsRegular() {
 		pagination.WriteError(w, http.StatusNotFound, "file not found")
 		return
 	}
 
-	// Authorization: verify user has write access to every target child.
 	userID := middleware.GetUserID(r.Context())
-	for _, childID := range req.ChildIDs {
-		if models.CheckAccess(h.db, userID, childID, "photo") != "write" {
-			pagination.WriteError(w, http.StatusForbidden, "you don't have access to one or more of the selected children")
-			return
-		}
-	}
-
-	// Only remove tags the caller is authorised over. Without this filter,
-	// a caller could strip tags for children they can't access (e.g. another
-	// family's), silently orphaning the photo from those children's galleries.
-	var existingTags []int
-	if err := h.db.Select(&existingTags,
-		`SELECT child_id FROM photo_children WHERE photo_filename = $1`, cleaned); err != nil {
-		pagination.WriteError(w, http.StatusInternalServerError, "database error")
-		return
-	}
-	removable := make([]int, 0, len(existingTags))
-	for _, cid := range existingTags {
-		if models.CheckAccess(h.db, userID, cid, "photo") == "write" {
-			removable = append(removable, cid)
-		}
-	}
-
-	tx, err := h.db.Beginx()
+	perms, err := models.LoadPermissions(h.db, userID)
 	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "database error")
 		return
 	}
-	defer tx.Rollback()
+	photo, err := models.LookupPhoto(h.db, req.Filename)
+	if err != nil {
+		pagination.WriteError(w, http.StatusInternalServerError, "database error")
+		return
+	}
 
-	// Delete only the tags the caller owns.
-	if len(removable) > 0 {
-		placeholders := make([]string, len(removable))
-		args := make([]any, 0, len(removable)+1)
-		args = append(args, cleaned)
-		for i, cid := range removable {
-			placeholders[i] = fmt.Sprintf("$%d", i+2)
-			args = append(args, cid)
-		}
-		query := fmt.Sprintf(
-			"DELETE FROM photo_children WHERE photo_filename = $1 AND child_id IN (%s)",
-			strings.Join(placeholders, ","))
-		if _, err := tx.Exec(query, args...); err != nil {
-			pagination.WriteError(w, http.StatusInternalServerError, "failed to update tags")
-			return
+	// Authorization: the photo itself must be the caller's to tag. Checking
+	// the target children alone would let anyone who knows a file name pull
+	// another child's photo into a gallery of their own.
+	if !perms.CanTagPhoto(photo) {
+		pagination.WriteError(w, http.StatusForbidden, "you don't have access to this photo")
+		return
+	}
+
+	tagged := map[int]bool{}
+	for _, owner := range photo.Owners {
+		if owner.Feature == "photo" {
+			tagged[owner.ChildID] = true
 		}
 	}
+	wanted := map[int]bool{}
+	var add, remove []int
 	for _, childID := range req.ChildIDs {
-		if _, err := tx.Exec(
-			"INSERT INTO photo_children (photo_filename, child_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-			cleaned, childID); err != nil {
-			pagination.WriteError(w, http.StatusInternalServerError, "failed to update tags")
+		if wanted[childID] {
+			continue
+		}
+		wanted[childID] = true
+		if tagged[childID] {
+			continue
+		}
+		if perms.Level(childID, "photo") != "write" {
+			pagination.WriteError(w, http.StatusForbidden, "you don't have access to one or more of the selected children")
 			return
+		}
+		add = append(add, childID)
+	}
+	// Only remove tags the caller is authorised over. Without this filter,
+	// a caller could strip tags for children they can't access (e.g. another
+	// family's), silently orphaning the photo from those children's galleries.
+	for childID := range tagged {
+		if !wanted[childID] && perms.Level(childID, "photo") == "write" {
+			remove = append(remove, childID)
 		}
 	}
 
-	if err := tx.Commit(); err != nil {
+	if err := models.RetagPhoto(h.db, req.Filename, add, remove); err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to update tags")
 		return
 	}
 
+	for _, childID := range remove {
+		delete(tagged, childID)
+	}
+	for _, childID := range add {
+		tagged[childID] = true
+	}
+	childIDs := make([]int, 0, len(tagged))
+	for childID := range tagged {
+		childIDs = append(childIDs, childID)
+	}
+	sort.Ints(childIDs)
+
 	pagination.WriteJSON(w, http.StatusOK, map[string]any{
-		"filename":  cleaned,
-		"child_ids": req.ChildIDs,
+		"filename":  req.Filename,
+		"child_ids": childIDs,
 	})
 }

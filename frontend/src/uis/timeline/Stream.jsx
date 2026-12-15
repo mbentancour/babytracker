@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import TagChips from "../../components/TagChips";
 import { formatTime, formatElapsed, getDisplayLocale } from "../../utils/formatters";
 import { useI18n } from "../../utils/i18n";
+import { photoUrl } from "../../utils/photoUrl";
 import { pumpedSides } from "../../utils/sides";
 import { Glyph } from "./icons";
 import { KINDS, toneOf, iconOf } from "./kinds";
@@ -84,7 +85,7 @@ const Row = memo(function Row({ row, text, gap, first, open, fresh, editable, el
         {note && <span className="tl-note">{note}</span>}
       </span>
       {entry.photo && (
-        <img className="tl-thumb" src={`./api/media/photos/${entry.photo}?size=thumb`} alt="" loading="lazy" />
+        <img className="tl-thumb" src={photoUrl(entry.photo, "thumb")} alt="" loading="lazy" />
       )}
     </>
   );

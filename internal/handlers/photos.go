@@ -1,12 +1,11 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/mbentancour/babytracker/internal/middleware"
 	"github.com/mbentancour/babytracker/internal/models"
 	"github.com/mbentancour/babytracker/internal/pagination"
+	"github.com/mbentancour/babytracker/internal/photostore"
 )
 
 // photoBroadcaster is implemented by *DisplayHandler — small interface so the
@@ -85,13 +85,10 @@ func (h *PhotosHandler) List(w http.ResponseWriter, r *http.Request) {
 //
 // Limits:
 //   - 1 GB total per request (batches above this get rejected by MaxBytesReader)
-//   - 25 MB per individual file (modern phone photos routinely exceed 10 MB,
-//     especially HEIC→JPEG conversions and high-res Android cameras)
+//   - 10 MB per individual file
 //
 // Files that exceed the per-file cap or aren't recognised as images are
-// skipped rather than aborting the whole batch; their filenames + reasons
-// come back in the `skipped` field of the response so the frontend can tell
-// the user which photos didn't make it.
+// skipped rather than aborting the whole batch.
 func (h *PhotosHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<30) // 1 GB max for bulk uploads
 
@@ -136,27 +133,22 @@ func (h *PhotosHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	var created []models.Photo
 
 	for _, fileHeader := range files {
+		// Reject individual files over 10MB
+		if fileHeader.Size > 10<<20 {
+			continue
+		}
 		file, err := fileHeader.Open()
 		if err != nil {
 			continue
 		}
 
-		// Reject individual files over 10MB
-		if fileHeader.Size > 10<<20 {
+		// Stored under a new name, with the extension of the type found in
+		// the content. Anything that is not an image is skipped.
+		filename, err := storePhoto(h.cfg.PhotosDir(), fmt.Sprintf("photo-%d", childID), file)
+		if err != nil {
 			file.Close()
 			continue
 		}
-
-		// Validate content type
-		buf := make([]byte, 512)
-		n, _ := file.Read(buf)
-		contentType := http.DetectContentType(buf[:n])
-		ext, ok := allowedImageTypes[contentType]
-		if !ok {
-			file.Close()
-			continue
-		}
-		file.Seek(0, io.SeekStart)
 
 		// Extract date from EXIF metadata, fall back to today
 		photoDate := time.Now().Format("2006-01-02")
@@ -164,33 +156,19 @@ func (h *PhotosHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		if !exifTime.IsZero() {
 			photoDate = exifTime.Format("2006-01-02")
 		}
-
-		// Generate unique filename
-		filename := fmt.Sprintf("photo-%d-%d%s", childID, time.Now().UnixNano(), ext)
-		destPath := filepath.Join(h.cfg.PhotosDir(), filename)
-
-		dest, err := os.Create(destPath)
-		if err != nil {
-			file.Close()
-			continue
-		}
-
-		io.Copy(dest, file)
-		dest.Close()
 		file.Close()
 
+		// Recorded and tagged with the selected child in one step: an
+		// untagged photo would be shared with everyone.
 		photo := models.Photo{
 			Filename: filename,
 			Caption:  caption,
 			Date:     photoDate,
 		}
-		if err := models.CreatePhoto(h.db, &photo); err != nil {
-			os.Remove(destPath)
+		if err := models.AddGalleryPhoto(h.db, &photo, childID); err != nil {
+			photostore.Remove(h.cfg.PhotosDir(), filename)
 			continue
 		}
-
-		// Auto-tag with the selected child
-		models.TagPhotoWithChild(h.db, filename, childID)
 
 		created = append(created, photo)
 	}
@@ -244,24 +222,70 @@ func (h *PhotosHandler) Update(w http.ResponseWriter, r *http.Request) {
 	pagination.WriteJSON(w, http.StatusOK, result)
 }
 
+// Delete removes a gallery photo.
+//
+// A photo can be in several children's galleries. It is deleted for good only
+// by someone who may write to all of them (or an admin); anyone else just
+// takes it out of the galleries they may write to. The file goes once nothing
+// refers to it any more.
 func (h *PhotosHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(chi.URLParam(r, "id"))
 	if err != nil {
 		pagination.WriteError(w, http.StatusBadRequest, "invalid id")
 		return
 	}
-	if !ensurePhotoWritable(w, r, h.db, id) {
+
+	photo, err := models.GetPhoto(h.db, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		pagination.WriteError(w, http.StatusNotFound, "not found")
+		return
+	}
+	if err != nil {
+		pagination.WriteError(w, http.StatusInternalServerError, "failed to delete photo")
 		return
 	}
 
-	photo, err := models.GetPhoto(h.db, id)
-	if err == nil && photo.Filename != "" {
-		os.Remove(filepath.Join(h.cfg.PhotosDir(), photo.Filename))
+	userID := middleware.GetUserID(r.Context())
+	perms, err := models.LoadPermissions(h.db, userID)
+	if err != nil {
+		pagination.WriteError(w, http.StatusInternalServerError, "access check failed")
+		return
+	}
+	if !perms.Admin {
+		file, err := models.LookupPhoto(h.db, photo.Filename)
+		if err != nil {
+			pagination.WriteError(w, http.StatusInternalServerError, "access check failed")
+			return
+		}
+		var tagged, writable []int
+		for _, owner := range file.Owners {
+			if owner.Feature != "photo" {
+				continue
+			}
+			tagged = append(tagged, owner.ChildID)
+			if perms.Level(owner.ChildID, "photo") == "write" {
+				writable = append(writable, owner.ChildID)
+			}
+		}
+		// Untagged photos are for admins to delete.
+		if len(writable) == 0 {
+			pagination.WriteError(w, http.StatusForbidden, "forbidden")
+			return
+		}
+		if len(writable) < len(tagged) {
+			if err := models.RetagPhoto(h.db, photo.Filename, nil, writable); err != nil {
+				pagination.WriteError(w, http.StatusInternalServerError, "failed to delete photo")
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 	}
 
 	if err := models.DeletePhoto(h.db, id); err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to delete photo")
 		return
 	}
+	discardPhoto(h.db, h.cfg.PhotosDir(), photo.Filename, true)
 	w.WriteHeader(http.StatusNoContent)
 }
