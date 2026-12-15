@@ -1,0 +1,63 @@
+name: Security checks
+
+# Known advisories in what the app is built from: once a week, since they are
+# published at any time, and on changes to the dependencies.
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - go.mod
+      - go.sum
+      - frontend/package.json
+      - frontend/package-lock.json
+      - Dockerfile
+      - .github/scripts/check-addon-go.sh
+      - .github/workflows/security.yml
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    name: Go advisories
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # Reports the advisories, in the modules and in the Go release, that the
+      # code actually reaches.
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  npm-audit:
+    name: npm advisories
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+
+      - name: npm audit
+        run: npm audit --audit-level=high
+
+  addon-go:
+    name: Add-on Go download
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The add-on image is built on the user's machine and not here, so a
+      # wrong checksum in its Dockerfile would first show there.
+      - name: Compare the pinned Go release with go.dev
+        run: .github/scripts/check-addon-go.sh
