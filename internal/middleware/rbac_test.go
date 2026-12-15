@@ -150,6 +150,47 @@ func TestGetChildIDPreservesBody(t *testing.T) {
 	}
 }
 
+// countingBody reports how much of a request body was read.
+type countingBody struct {
+	io.Reader
+	read int
+}
+
+func (b *countingBody) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	b.read += n
+	return n, err
+}
+
+func (b *countingBody) Close() error { return nil }
+
+// The peek is taken before any handler has set a limit of its own (the upload
+// routes have none in front of them), so it has to stop by itself: it holds
+// on to no more than the JSON routes accept, takes a longer body to name no
+// child, and hands the whole of it on.
+func TestGetChildIDReadsOnlySoFarIntoTheBody(t *testing.T) {
+	const size = 5 << 20
+	payload := `{"child":3,"note":"` + strings.Repeat("a", size) + `"}`
+	body := &countingBody{Reader: strings.NewReader(payload)}
+	req := httptest.NewRequest(http.MethodPost, "/api/photos/", body)
+	req.Header.Set("Content-Type", "application/json")
+
+	if got := getChildIDFromRequest(req); got != 0 {
+		t.Errorf("child = %d from a body longer than the peek, want 0", got)
+	}
+	if body.read > maxChildPeek+1 {
+		t.Errorf("read %d bytes of the body, want at most %d", body.read, maxChildPeek+1)
+	}
+
+	rest, err := io.ReadAll(req.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(rest) != payload {
+		t.Errorf("the handler gets %d bytes of a %d byte body", len(rest), len(payload))
+	}
+}
+
 func TestGetChildIDIgnoresNonJSON(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/feedings/", strings.NewReader(`child=3`))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

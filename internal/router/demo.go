@@ -22,6 +22,7 @@ import (
 // wants to poke at the UI without standing up Postgres.
 func NewDemo(cfg *config.Config) *chi.Mux {
 	r := chi.NewRouter()
+	r.Use(trustedProxies(cfg))
 	r.Use(middleware.Ingress)
 	r.Use(middleware.SecurityHeaders)
 	r.Use(middleware.Logging)

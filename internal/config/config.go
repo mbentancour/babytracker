@@ -38,6 +38,10 @@ type Config struct {
 	// when DatabaseURL signs in as a superuser (DATABASE_KEEP_SUPERUSER).
 	KeepDatabaseSuperuser bool
 
+	// TrustedProxies is TRUSTED_PROXIES as given: the reverse proxies whose
+	// forwarding headers count — see middleware.ParseTrustedProxies.
+	TrustedProxies string
+
 	// OIDC configures sign-in through an OpenID Connect provider. Off unless
 	// both OIDC_ISSUER_URL and OIDC_CLIENT_ID are set — see OIDCConfig.
 	OIDC OIDCConfig
@@ -195,6 +199,7 @@ func New() *Config {
 		OIDC:             oidcFromEnv(),
 	}
 	c.KeepDatabaseSuperuser = os.Getenv("DATABASE_KEEP_SUPERUSER") == "true"
+	c.TrustedProxies = os.Getenv("TRUSTED_PROXIES")
 	c.setupMode.Store(fileExists(filepath.Join(dataDir, ".needs-setup")))
 	return c
 }

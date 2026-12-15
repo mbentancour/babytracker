@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,10 +27,12 @@ type AuthHandler struct {
 	// Keyed by credential rather than by IP. The route-level RateLimit
 	// middleware still caps total volume, but under HA ingress its key is the
 	// Supervisor's address for the whole household — so on its own it let one
-	// device's burst lock everyone else out. These two do the real work:
-	// loginLimiter follows the account being guessed at, refreshLimiter the
-	// session being renewed.
+	// device's burst lock everyone else out. These do the real work:
+	// loginLimiter follows the account being guessed at from one client
+	// address, accountLimiter the same account from all of them, and
+	// refreshLimiter the session being renewed.
 	loginLimiter   *middleware.Limiter
+	accountLimiter *middleware.Limiter
 	refreshLimiter *middleware.Limiter
 
 	// Whether this process is an HA add-on. Held as a field rather than read
@@ -41,6 +45,7 @@ func NewAuthHandler(db *sqlx.DB, cfg *config.Config) *AuthHandler {
 		db:             db,
 		cfg:            cfg,
 		loginLimiter:   middleware.NewLimiter(10, time.Minute),
+		accountLimiter: middleware.NewLimiter(50, time.Minute),
 		refreshLimiter: middleware.NewLimiter(30, time.Minute),
 		inIngress:      middleware.InIngress(),
 	}
@@ -137,7 +142,10 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hash, err := crypto.HashPassword(req.Password)
+	hash, err := crypto.HashPassword(r.Context(), req.Password)
+	if passwordBusy(w, err) {
+		return
+	}
 	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to hash password")
 		return
@@ -170,12 +178,14 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Throttle per account, not per source address. Guessing at an account
-	// necessarily burns that account's budget wherever it comes from, and a
-	// household behind one ingress proxy no longer shares a single allowance —
-	// which used to mean that after a mass sign-out, four people reaching for
-	// their phones could lock each other out of signing back in.
-	if !h.loginLimiter.Allow(strings.ToLower(strings.TrimSpace(req.Username))) {
+	// Throttle per account, not per source address alone. Guessing at an
+	// account burns that account's budget (see passwordAttempt for whose
+	// share of it), and a household behind one ingress proxy no longer shares
+	// a single allowance — which used to mean that after a mass sign-out, four
+	// people reaching for their phones could lock each other out of signing
+	// back in.
+	allowed, forgive := h.passwordAttempt(r, req.Username)
+	if !allowed {
 		w.Header().Set("Retry-After", "60")
 		pagination.WriteError(w, http.StatusTooManyRequests, "too many sign-in attempts for this account")
 		return
@@ -185,18 +195,85 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Burn the same argon2 work as the real check below — returning
 		// early would let an attacker enumerate usernames by timing.
-		crypto.FakeVerify(req.Password)
+		if passwordBusy(w, crypto.FakeVerify(r.Context(), req.Password)) {
+			forgive()
+			return
+		}
+		// Without the name: what gets typed into the wrong field is
+		// sometimes a password.
+		slog.Warn("sign-in failed: no such account", "ip", middleware.ClientIP(r))
 		pagination.WriteError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
 
-	valid, err := crypto.VerifyPassword(req.Password, user.PasswordHash)
+	valid, err := crypto.VerifyPassword(r.Context(), req.Password, user.PasswordHash)
+	if passwordBusy(w, err) {
+		forgive()
+		return
+	}
 	if err != nil || !valid {
+		slog.Warn("sign-in failed: wrong password", "username", user.Username, "ip", middleware.ClientIP(r))
 		pagination.WriteError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
 
+	forgive()
 	h.issueTokens(w, r, user)
+}
+
+// passwordAttempt opens an attempt at an account's password. It reports
+// whether one is allowed right now, and returns what takes the attempt back
+// off the books once the password turned out to be right (or could not be
+// checked), so that only failures count.
+//
+// Failures count against the account at the address they come from: ten a
+// minute, after which that client waits while the account's owner, somewhere
+// else, still signs in. A higher ceiling across all addresses bounds guessing
+// that is spread over many of them. Where every client arrives from the same
+// address (HA ingress, or a reverse proxy TRUSTED_PROXIES does not list) the
+// first limit is simply the account's.
+func (h *AuthHandler) passwordAttempt(r *http.Request, username string) (allowed bool, forgive func()) {
+	if h == nil {
+		return true, func() {}
+	}
+	// Hashed, so that what is kept per attempt has one size whatever was sent.
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(username))))
+	account := hex.EncodeToString(sum[:16])
+	client := account + " " + middleware.ClientKey(r)
+
+	if !h.loginLimiter.Allow(client) {
+		slog.Warn("password attempts throttled for one client", "username", shortened(username), "ip", middleware.ClientIP(r))
+		return false, nil
+	}
+	if !h.accountLimiter.Allow(account) {
+		h.loginLimiter.Forgive(client)
+		slog.Warn("password attempts throttled for the account", "username", shortened(username), "ip", middleware.ClientIP(r))
+		return false, nil
+	}
+	return true, func() {
+		h.loginLimiter.Forgive(client)
+		h.accountLimiter.Forgive(account)
+	}
+}
+
+// shortened keeps a client-supplied value to a length worth logging.
+func shortened(s string) string {
+	const max = 64
+	if len(s) <= max {
+		return s
+	}
+	return strings.ToValidUTF8(s[:max], "") + "…"
+}
+
+// passwordBusy answers for a password that could not be hashed because too
+// many are being hashed already, and reports whether that was the case.
+func passwordBusy(w http.ResponseWriter, err error) bool {
+	if !errors.Is(err, crypto.ErrBusy) {
+		return false
+	}
+	w.Header().Set("Retry-After", "5")
+	pagination.WriteError(w, http.StatusServiceUnavailable, "the server is busy, try again in a moment")
+	return true
 }
 
 // refreshGracePeriod keeps a just-rotated refresh token valid for a short

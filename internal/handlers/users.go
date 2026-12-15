@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -89,7 +90,10 @@ func (h *UsersHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hash, err := crypto.HashPassword(req.Password)
+	hash, err := crypto.HashPassword(r.Context(), req.Password)
+	if passwordBusy(w, err) {
+		return
+	}
 	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to hash password")
 		return
@@ -155,13 +159,30 @@ func (h *UsersHandler) ChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	valid, err := crypto.VerifyPassword(req.CurrentPassword, user.PasswordHash)
+	// The current password is a guess like any other, on the same budget as
+	// signing in: a session is not a licence to try passwords.
+	allowed, forgive := h.auth.passwordAttempt(r, user.Username)
+	if !allowed {
+		w.Header().Set("Retry-After", "60")
+		pagination.WriteError(w, http.StatusTooManyRequests, "too many attempts at the current password")
+		return
+	}
+	valid, err := crypto.VerifyPassword(r.Context(), req.CurrentPassword, user.PasswordHash)
+	if passwordBusy(w, err) {
+		forgive()
+		return
+	}
 	if err != nil || !valid {
+		slog.Warn("password change refused: wrong current password", "username", user.Username, "ip", middleware.ClientIP(r))
 		pagination.WriteError(w, http.StatusUnauthorized, "current password is incorrect")
 		return
 	}
+	forgive()
 
-	hash, err := crypto.HashPassword(req.NewPassword)
+	hash, err := crypto.HashPassword(r.Context(), req.NewPassword)
+	if passwordBusy(w, err) {
+		return
+	}
 	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to hash password")
 		return
@@ -216,7 +237,10 @@ func (h *UsersHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hash, err := crypto.HashPassword(req.NewPassword)
+	hash, err := crypto.HashPassword(r.Context(), req.NewPassword)
+	if passwordBusy(w, err) {
+		return
+	}
 	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to hash password")
 		return

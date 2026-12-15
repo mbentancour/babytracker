@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -240,14 +241,20 @@ func getChildIDFromRequest(r *http.Request) int {
 		}
 	}
 
-	// For POST/PATCH with JSON body, peek at the "child" field
+	// For POST/PATCH with JSON body, peek at the "child" field. Only so far
+	// into it: a body that goes on past that names no child here, and the
+	// handler gets it back whole to judge by its own limit.
 	if (r.Method == http.MethodPost || r.Method == http.MethodPatch) &&
 		strings.Contains(r.Header.Get("Content-Type"), "application/json") {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
+		rest := r.Body
+		body, err := io.ReadAll(io.LimitReader(rest, maxChildPeek+1))
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(body), rest), rest}
+		if err != nil || len(body) > maxChildPeek {
 			return 0
 		}
-		r.Body = io.NopCloser(strings.NewReader(string(body)))
 
 		var parsed struct {
 			Child int `json:"child"`
@@ -259,3 +266,7 @@ func getChildIDFromRequest(r *http.Request) int {
 
 	return 0
 }
+
+// maxChildPeek is how much of a JSON body getChildIDFromRequest reads: the
+// size the JSON routes accept at all.
+const maxChildPeek = 1 << 20

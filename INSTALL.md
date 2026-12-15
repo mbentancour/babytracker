@@ -238,6 +238,7 @@ All configuration is done through environment variables.
 | `MEDIA_PATH` | (empty) | External photo directory (used with HA media) |
 | `BABYTRACKER_PROXY_URL` | (empty) | Proxy mode: forward all requests to this URL |
 | `BACKUP_LOCAL_ROOTS` | (empty) | Colon-separated list of extra filesystem roots a Local backup destination may resolve into. `{DATA_DIR}/backups` is always allowed. Example: `/mnt/usb:/mnt/nas`. |
+| `TRUSTED_PROXIES` | (private addresses) | The reverse proxies in front of BabyTracker: comma-separated IP addresses or CIDR ranges, or `none`. `X-Forwarded-Proto` and `X-Forwarded-Host` only count on connections from them. Unset, that is every loopback, private or link-local address. With the proxies listed, sign-in limits also tell the clients behind them apart, by the address the proxy reports in `X-Forwarded-For`; list only the proxies, not the networks their clients are on. |
 | `BABYTRACKER_HSTS_PRELOAD` | `false` | When `true` and the request arrived over TLS, append `preload` to the HSTS header. Only enable if you've registered the domain at [hstspreload.org](https://hstspreload.org) — it's a long-lived commitment. |
 | `OIDC_ISSUER_URL` | (empty) | OpenID Connect issuer. Together with `OIDC_CLIENT_ID`, enables "Sign in with …". See [Single sign-on (OIDC)](#11-single-sign-on-oidc). |
 | `OIDC_CLIENT_ID` | (empty) | OAuth2 client ID registered at the provider |

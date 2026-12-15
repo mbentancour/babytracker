@@ -614,5 +614,5 @@ func unusablePasswordHash() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return crypto.HashPassword(pw)
+	return crypto.HashPassword(context.Background(), pw)
 }
