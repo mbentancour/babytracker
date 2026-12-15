@@ -1,6 +1,8 @@
 package models
 
 import (
+	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -97,6 +99,26 @@ func SetRolePermission(db *sqlx.DB, roleID int, feature, accessLevel string) err
 		roleID, feature, accessLevel,
 	)
 	return err
+}
+
+// Features are the names a role's permissions are keyed by.
+var Features = []string{
+	"feeding", "sleep", "diaper", "tummy", "temp", "weight", "height",
+	"headcirc", "pumping", "bmi", "medication", "milestone", "note", "photo",
+}
+
+// CheckRolePermissions reports an entry of a feature → access level map that
+// is not a permission a role can have.
+func CheckRolePermissions(perms map[string]string) error {
+	for feature, level := range perms {
+		if !slices.Contains(Features, feature) {
+			return fmt.Errorf("unknown feature %q", feature)
+		}
+		if level != "none" && level != "read" && level != "write" {
+			return fmt.Errorf("access level for %s must be none, read or write", feature)
+		}
+	}
+	return nil
 }
 
 func SetRolePermissions(db *sqlx.DB, roleID int, perms map[string]string) error {

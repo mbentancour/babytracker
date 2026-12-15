@@ -448,6 +448,10 @@ func (h *UsersHandler) CreateRole(w http.ResponseWriter, r *http.Request) {
 		pagination.WriteError(w, http.StatusBadRequest, "name is required")
 		return
 	}
+	if err := models.CheckRolePermissions(req.Permissions); err != nil {
+		pagination.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	role, err := models.CreateRole(h.db, req.Name, req.Description)
 	if err != nil {
@@ -489,12 +493,45 @@ func (h *UsersHandler) UpdateRolePermissions(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if err := models.SetRolePermissions(h.db, roleID, req.Permissions); err != nil {
+	role, err := models.GetRole(h.db, roleID)
+	if errors.Is(err, sql.ErrNoRows) {
+		pagination.WriteError(w, http.StatusNotFound, "role not found")
+		return
+	}
+	if err != nil {
+		pagination.WriteError(w, http.StatusInternalServerError, "failed to update permissions")
+		return
+	}
+	stored, err := models.GetRolePermissions(h.db, roleID)
+	if err != nil {
 		pagination.WriteError(w, http.StatusInternalServerError, "failed to update permissions")
 		return
 	}
 
-	role, _ := models.GetRole(h.db, roleID)
+	// Only what differs from what the role has is looked at: the settings
+	// screen sends every permission back, and a role may still hold a feature
+	// name that was saved before names were checked.
+	changes := make(map[string]string, len(req.Permissions))
+	for feature, level := range req.Permissions {
+		changes[feature] = level
+	}
+	for _, perm := range stored {
+		if changes[perm.Feature] == perm.AccessLevel {
+			delete(changes, perm.Feature)
+		}
+	}
+	if err := models.CheckRolePermissions(changes); err != nil {
+		pagination.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if len(changes) > 0 {
+		if err := models.SetRolePermissions(h.db, roleID, changes); err != nil {
+			pagination.WriteError(w, http.StatusInternalServerError, "failed to update permissions")
+			return
+		}
+	}
+
 	perms, _ := models.GetRolePermissions(h.db, roleID)
 	pagination.WriteJSON(w, http.StatusOK, models.RoleWithPermissions{
 		Role:        *role,
