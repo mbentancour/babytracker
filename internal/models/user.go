@@ -126,17 +126,19 @@ func CreateFirstUser(db *sqlx.DB, username, passwordHash string) (*User, error) 
 	return &user, tx.Commit()
 }
 
-func DeleteUser(db *sqlx.DB, id int) error {
+// DeleteUser removes an account and returns it, or nil when there is no
+// account with that id.
+func DeleteUser(db *sqlx.DB, id int) (*User, error) {
 	// Don't allow deleting the last admin
 	var adminCount int
 	db.Get(&adminCount, `SELECT COUNT(*) FROM users WHERE is_admin = TRUE`)
 	var isAdmin bool
 	db.Get(&isAdmin, `SELECT is_admin FROM users WHERE id = $1`, id)
 	if isAdmin && adminCount <= 1 {
-		return fmt.Errorf("cannot delete the last admin")
+		return nil, fmt.Errorf("cannot delete the last admin")
 	}
-	_, err := db.Exec(`DELETE FROM users WHERE id = $1`, id)
-	return err
+	var user User
+	return removed(&user, db.Get(&user, `DELETE FROM users WHERE id = $1 RETURNING *`, id))
 }
 
 func GetUserByUsername(db *sqlx.DB, username string) (*User, error) {

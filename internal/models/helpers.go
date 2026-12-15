@@ -1,11 +1,25 @@
 package models
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/jmoiron/sqlx"
 )
+
+// removed is the outcome of a DELETE … RETURNING read into row: the row that
+// went, or nil when there was none to remove.
+func removed[T any](row *T, err error) (*T, error) {
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return row, nil
+}
 
 // buildUpdateQuery builds a dynamic UPDATE query from a map of field->value pairs.
 // Only whitelisted fields should be passed in.

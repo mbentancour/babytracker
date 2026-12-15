@@ -73,10 +73,12 @@ func CreateRole(db *sqlx.DB, name, description string) (*Role, error) {
 	return &role, err
 }
 
-func DeleteRole(db *sqlx.DB, id int) error {
+// DeleteRole removes a custom role and returns it, or nil when id is not a
+// custom role.
+func DeleteRole(db *sqlx.DB, id int) (*Role, error) {
 	// Don't allow deleting system roles
-	_, err := db.Exec(`DELETE FROM roles WHERE id = $1 AND is_system = FALSE`, id)
-	return err
+	var role Role
+	return removed(&role, db.Get(&role, `DELETE FROM roles WHERE id = $1 AND is_system = FALSE RETURNING *`, id))
 }
 
 func GetRolePermissions(db *sqlx.DB, roleID int) ([]RolePermission, error) {
@@ -183,12 +185,18 @@ func GrantChildAccess(db *sqlx.DB, userID, childID, roleID int) error {
 	return err
 }
 
-func RevokeChildAccess(db *sqlx.DB, userID, childID int) error {
-	_, err := db.Exec(
+// RevokeChildAccess takes a user's access to a child away, and reports
+// whether the user had any.
+func RevokeChildAccess(db *sqlx.DB, userID, childID int) (bool, error) {
+	res, err := db.Exec(
 		`DELETE FROM user_children WHERE user_id = $1 AND child_id = $2`,
 		userID, childID,
 	)
-	return err
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // CheckAccess returns the access level for a user+child+feature combination.

@@ -432,3 +432,9 @@ OIDC_ADMIN_GROUP=babytracker_admins@idm.example.com
 ```
 
 Kanidm's issuer is per client (`/oauth2/openid/<client_id>`), it signs ID tokens with ES256 and requires PKCE, all of which BabyTracker handles. Groups arrive as SPNs (`name@domain`) and UUIDs; use either form in the group settings. For a confidential client use `kanidm system oauth2 create` and set `OIDC_CLIENT_SECRET` from `kanidm system oauth2 show-basic-secret babytracker`.
+
+---
+
+## 12. Logs
+
+BabyTracker logs to standard output, one JSON object per line. Lines with `"msg":"audit"` record who signed in and what changed about who can do what: accounts created and deleted, passwords changed and reset, API tokens created and deleted, roles, and access to children. Each has the `action`, the account, token or role concerned, who did it (`by_user_id`, plus `by_api_token_id` when it was done with an API token) and the address it came from (`ip`). Refused sign-ins are logged as warnings.
